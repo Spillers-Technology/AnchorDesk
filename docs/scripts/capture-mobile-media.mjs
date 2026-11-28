@@ -449,12 +449,16 @@ async function captureDevice(browser, device) {
       await shoot(page, device, "companies");
     }
 
-    if (view("network")) {
-      await openDrawer(page, "Network");
-      // Device names render on the canvas map, so wait on the HTML chrome instead.
-      await page.getByText("Device type, open services", { exact: false }).waitFor({ timeout: 20_000 });
-      await page.waitForTimeout(800); // let the canvas settle
-      await shoot(page, device, "network");
+    if (view("network") || view("device-inventory-detail")) {
+      await openDrawer(page, "Devices");
+      await page.getByRole("heading", { name: "Device inventory" }).waitFor({ timeout: 20_000 });
+      if (view("network")) await shoot(page, device, "network");
+      if (view("device-inventory-detail")) {
+        await page.getByText("ACME edge firewall", { exact: true }).first().click();
+        await page.getByText("External references", { exact: true }).waitFor({ timeout: 20_000 });
+        await shoot(page, device, "device-inventory-detail");
+        await page.getByRole("button", { name: "Close", exact: true }).click();
+      }
     }
 
     const kbViews = [
@@ -511,7 +515,7 @@ async function captureDevice(browser, device) {
       }
     }
 
-    const adminViews = ["admin", "admin-sections", "admin-users", "admin-auth", "admin-teams", "admin-sla", "admin-labels", "admin-custom-fields", "admin-checklists", "checklist-template-editor", "admin-automations", "admin-mailboxes", "admin-mail", "admin-integrations", "admin-ticket-sync", "ticket-sync-connection-editor", "ticket-sync-job-editor", "ticket-sync-run-history", "ticket-sync-run-detail", "admin-probes", "admin-devices", "device-assets", "admin-audit", "admin-portal-registrations"];
+    const adminViews = ["admin", "admin-sections", "admin-users", "admin-auth", "admin-teams", "admin-projects", "admin-sla", "admin-labels", "admin-custom-fields", "admin-checklists", "checklist-template-editor", "admin-automations", "admin-mailboxes", "admin-mail", "admin-integrations", "admin-ticket-sync", "ticket-sync-connection-editor", "ticket-sync-job-editor", "ticket-sync-run-history", "ticket-sync-run-detail", "admin-probes", "admin-devices", "device-assets", "admin-audit", "admin-portal-registrations"];
     if (adminViews.some(view)) {
       await openDrawer(page, "Admin console");
       await page.getByText("Open tickets", { exact: false }).waitFor({ timeout: 20_000 });
@@ -534,6 +538,7 @@ async function captureDevice(browser, device) {
       const simplePanels = [
         ["admin-users", "Users & Roles", "Priya Shah"],
         ["admin-auth", "Authentication", "OpenID Connect"],
+        ["admin-projects", "Projects & contracts", "Plant network refresh"],
         ["admin-sla", "SLA Policies", "ACME priority care"],
         ["admin-labels", "Labels", "New label"],
         ["admin-mailboxes", "Mailboxes", "ACME escalations"],

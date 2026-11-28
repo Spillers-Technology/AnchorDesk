@@ -137,10 +137,8 @@ async function main() {
     await page.screenshot({ path: path.join(outDir, "anchordesk-companies.jpg"), type: "jpeg", quality: 90 });
 
     console.log("Rendering Network...");
-    await openDrawer(page, "Network");
-    // Device names render on the canvas map, so wait on the HTML chrome instead.
-    await page.getByText("Device type, open services", { exact: false }).waitFor({ timeout: 20_000 });
-    await page.waitForTimeout(800); // let the canvas settle
+    await openDrawer(page, "Devices");
+    await page.getByRole("heading", { name: "Device inventory" }).waitFor({ timeout: 20_000 });
     await page.screenshot({ path: path.join(outDir, "anchordesk-network.jpg"), type: "jpeg", quality: 90 });
 
     console.log("Rendering Ticket sync...");

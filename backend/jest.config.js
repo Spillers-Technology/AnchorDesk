@@ -21,6 +21,6 @@ module.exports = {
     ],
   },
   transformIgnorePatterns: [
-    '/node_modules/(?!(.*/)?(htmlparser2|entities|domhandler|domutils|dom-serializer|domelementtype|@scure|@noble|@otplib|otplib)/)',
+    '/node_modules/(?!(.*/)?(marked|htmlparser2|entities|domhandler|domutils|dom-serializer|domelementtype|@scure|@noble|@otplib|otplib)/)',
   ],
 };

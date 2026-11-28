@@ -136,7 +136,7 @@ export function buildTheme(id: ThemeId): Theme {
     },
     components: {
       // One reduced-motion rule, applied globally via CssBaseline, instead of
-      // each animated surface (previously only NetworkMap's canvas) checking
+      // each animated surface checking
       // prefers-reduced-motion on its own.
       MuiCssBaseline: {
         styleOverrides: {

@@ -46,10 +46,8 @@ and `useIsPhone`.
    reachable on touch — use `@media (hover: none)` to keep it visible (see the
    Kanban card close button in `KanbanBoard.tsx`) and wrap hover styling in
    `@media (hover: hover)` so touch devices don't get sticky hover states.
-2. **Every wheel/hover interaction needs a touch equivalent.** The network map
-   pairs wheel zoom with two-finger pinch *and* on-screen `+/−/reset` buttons
-   (`NetworkMap.tsx`). Handle `pointercancel` in gesture code or the gesture
-   wedges.
+2. **Every wheel/hover interaction needs a touch equivalent.** Handle
+   `pointercancel` for custom gestures so controls stay usable after interruption.
 3. **Interactive targets ≥ 40px** on touch-primary layouts.
 4. **No horizontal page scroll, ever.** Wide content (tables, Kanban columns)
    scrolls inside its own `overflowX: "auto"` container. Watch for the two

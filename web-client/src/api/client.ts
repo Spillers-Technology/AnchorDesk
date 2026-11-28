@@ -329,6 +329,7 @@ export function deleteAutomation(id: number) {
 // ─── Saved views ───────────────────────────────────────────────────────
 
 export interface SavedViewFilters {
+  projectId?: number;
   status?: string;
   assignee?: string;
   company?: string;
@@ -574,6 +575,51 @@ export function pollMailbox(id: number) {
 
 // ─── Tickets ────────────────────────────────────────────────────────────────
 
+export interface Contract {
+  id: number;
+  name: string;
+  expectations: string | null;
+  slaPolicy: { responseMinutes: number; resolutionMinutes: number; enabled: boolean } | null;
+}
+
+export interface Project {
+  id: number;
+  name: string;
+  archived: boolean;
+  contract: Contract | null;
+  members: { user: { id: number; username: string; displayName: string | null } }[];
+}
+
+export interface ProjectInput {
+  name: string;
+  contractId: number | null;
+  archived: boolean;
+  memberIds: number[];
+}
+
+export interface ContractInput {
+  name: string;
+  expectations: string | null;
+  sla: { responseMinutes: number; resolutionMinutes: number } | null;
+}
+
+export const listProjects = () => request<Project[]>("/projects");
+export const listContracts = () => request<Contract[]>("/contracts");
+
+export function saveProject(id: number | undefined, data: ProjectInput) {
+  return request<Project>(id === undefined ? "/projects" : `/projects/${id}`, {
+    method: id === undefined ? "POST" : "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export function saveContract(id: number | undefined, data: ContractInput) {
+  return request<Contract>(id === undefined ? "/contracts" : `/contracts/${id}`, {
+    method: id === undefined ? "POST" : "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
 export interface TicketFilters {
   status?: string;
   assignee?: string;
@@ -583,6 +629,7 @@ export interface TicketFilters {
   regex?: string;
   labelId?: number;
   teamId?: number;
+  projectId?: number;
   /** Exact JSONB field matches; serialized as cf.<key>=value query params. */
   customFields?: Record<string, string | number | boolean>;
   /** Include closed tickets (default false hides them from working views). */
@@ -1216,6 +1263,7 @@ export interface Device {
   createdAt?: string;
   updatedAt?: string;
   externalRefs: DeviceExternalRef[];
+  netvizOwnsCompany?: boolean;
 }
 
 export function listDevices(filters: DeviceFilters = {}) {
@@ -1309,25 +1357,32 @@ export function unlinkDevice(ticketId: number, deviceId: number) {
 
 // ─── Probes ───────────────────────────────────────────────────────────────────
 
+export interface Probe {
+  id: number;
+  name: string;
+  netvizId: string | null;
+  site: string | null;
+  companyName: string | null;
+  status: string;
+  cidr: string | null;
+}
+
+export interface NetvizSyncResult {
+  completedAt: string;
+  probes: number;
+  devices: number;
+  errors: string[];
+}
+
 export function listProbes() {
-  return request<unknown[]>('/probes');
+  return request<Probe[]>("/probes");
 }
 
-/** Returns the created probe INCLUDING its apiKey (shown once). */
-export function createProbe(data: { name: string; kind?: string; companyName?: string; companyId?: number | null; cidr?: string }) {
-  return request<{ id: number; name: string; apiKey: string }>('/probes', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
+export function getNetvizStatus() {
+  return request<{ configured: boolean; consoleUrl: string | null; lastRun: NetvizSyncResult | null }>("/netviz/status");
 }
 
-export function updateProbe(id: number, data: { name?: string; companyName?: string; companyId?: number | null; cidr?: string }) {
-  return request<unknown>(`/probes/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
-}
-
-export function deleteProbe(id: number) {
-  return request<void>(`/probes/${id}`, { method: 'DELETE' });
-}
+export const syncNetviz = () => request<NetvizSyncResult>("/netviz/sync", { method: "POST" });
 
 // ─── Mail ─────────────────────────────────────────────────────────────────────
 

@@ -90,6 +90,7 @@ const FilterDialog: React.FC<FilterDialogProps> = ({ open, onClose, value, apply
       assignee: assignee || undefined,
       labelId: labelId === "" ? undefined : labelId,
       teamId: teamId === "" ? undefined : teamId,
+      projectId: value.projectId,
       customFields: Object.keys(normalizedCustomFields).length ? normalizedCustomFields : undefined,
       regex: regex.trim() || undefined,
       includeClosed: includeClosed || undefined,

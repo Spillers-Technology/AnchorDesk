@@ -22,6 +22,7 @@ import SendIcon from "@mui/icons-material/Send";
 import ThumbDownAltOutlinedIcon from "@mui/icons-material/ThumbDownAltOutlined";
 import ThumbUpAltOutlinedIcon from "@mui/icons-material/ThumbUpAltOutlined";
 import RemoveIcon from "@mui/icons-material/Remove";
+import { renderTicketDescription } from "../ticketDescription";
 import HtmlContent from "../components/HtmlContent";
 import * as portalApi from "./api";
 import { usePortalAuth } from "./PortalAuthContext";
@@ -252,7 +253,7 @@ export default function PortalTicketDetailView() {
             {ticket.description && (
               <>
                 <Divider />
-                <HtmlContent value={ticket.description} />
+                <HtmlContent value={renderTicketDescription(ticket.description)} />
               </>
             )}
             <Typography variant="caption" sx={{ color: "text.secondary" }}>

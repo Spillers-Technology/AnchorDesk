@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.11.0 — 2026-11-27 — Project Bearings (minor)
+
+- Ticket previews render Markdown and retain support for rich HTML descriptions.
+- Projects group tickets on the Kanban board and in saved views. Their contracts carry
+  service expectations and SLA targets. Tickets inherit the contract when assigned,
+  and technicians can belong to multiple projects.
+- The device inventory shows external references and linked tickets for each device.
+  NetViz owns topology, probe enrollment, and device-to-company assignments.
+  AnchorDesk pulls that inventory and retains direct reporting for existing probes.
+- PostgreSQL migrations `2_project_contracts` and `3_netviz_inventory` add the new
+  fields and tables. An upgrade from 2.10.0 preserved existing probe and ticket links.
+
 ## 2.10.0 — 2026-09-30 — Sounding Line (minor)
 
 Two things: sync gets a definite answer to *how much* reaches a PSA, and the admin console gets

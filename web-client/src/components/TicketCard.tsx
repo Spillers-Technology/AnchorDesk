@@ -2,6 +2,7 @@ import React from "react";
 import { Card, CardContent, Typography, Box, Chip, Stack, Checkbox, Tooltip } from "@mui/material";
 import BusinessIcon from "@mui/icons-material/Business";
 import PersonIcon from "@mui/icons-material/Person";
+import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import GroupsIcon from "@mui/icons-material/Groups";
 import { Ticket } from "../interfaces";
 import SlaChip from "./SlaChip";
@@ -87,6 +88,9 @@ const TicketCard: React.FC<TicketCardProps> = ({
               firstRespondedAt={ticket.firstRespondedAt}
               status={ticket.status}
             />
+            {ticket.project && (
+              <Chip size="small" variant="outlined" icon={<FolderOutlinedIcon />} label={ticket.project.name} sx={{ maxWidth: "100%" }} />
+            )}
             {ticket.team && (
               <Chip size="small" variant="outlined" icon={<GroupsIcon />} label={ticket.team.name} />
             )}

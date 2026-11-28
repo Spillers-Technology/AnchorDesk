@@ -21,6 +21,10 @@ jest.mock("../repositories/labelRepository", () => ({
   removeFromTicket: jest.fn(),
 }));
 jest.mock("../repositories/teamRepository", () => ({ list: jest.fn() }));
+jest.mock("../repositories/projectRepository", () => ({
+  listProjects: jest.fn(),
+  ProjectValidationError: class ProjectValidationError extends Error {},
+}));
 jest.mock("../repositories/customFieldRepository", () => ({ list: jest.fn() }));
 jest.mock("../repositories/savedViewRepository", () => ({
   listForUser: jest.fn(),
@@ -99,6 +103,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as tickets from "../repositories/ticketRepository";
+import { listProjects } from "../repositories/projectRepository";
 import * as ticketFeedback from "../repositories/ticketFeedbackRepository";
 import * as notes from "../repositories/noteRepository";
 import * as checklist from "../repositories/checklistRepository";
@@ -204,6 +209,35 @@ afterEach(async () => {
     await client.close().catch(() => undefined);
     await server.close().catch(() => undefined);
   }
+});
+
+describe("MCP project workflow", () => {
+  it("discovers projects and carries a project through create, list and clear", async () => {
+    const client = await connect("technician");
+    const { tools } = await client.listTools();
+    expect(tools.some((tool) => tool.name === "list_projects")).toBe(true);
+    for (const name of ["create_ticket", "list_tickets", "update_ticket"]) {
+      expect(tools.find((tool) => tool.name === name)?.inputSchema.properties?.projectId).toBeDefined();
+    }
+
+    const project = { id: 8, name: "Warehouse", contract: { id: 4, name: "Managed care" } };
+    jest.mocked(listProjects).mockResolvedValueOnce([project] as Awaited<ReturnType<typeof listProjects>>);
+    expect(JSON.parse(resultText(await call(client, "list_projects", {})))).toEqual([project]);
+
+    const ticket = { id: 42, title: "Check Wi-Fi", projectId: 8, contractId: 4 };
+    (tickets.create as jest.Mock).mockResolvedValueOnce(ticket);
+    expect(JSON.parse(resultText(await call(client, "create_ticket", { title: ticket.title, projectId: 8 })))).toEqual(ticket);
+    expect(tickets.create).toHaveBeenCalledWith(expect.objectContaining({ title: ticket.title, projectId: 8 }), actor);
+
+    mockedTickets.listPaged.mockResolvedValueOnce({ items: [ticket], total: 1 });
+    expect(JSON.parse(resultText(await call(client, "list_tickets", { projectId: 8 }))).items).toEqual([ticket]);
+    expect(tickets.listPaged).toHaveBeenCalledWith(expect.objectContaining({ projectId: 8 }));
+
+    const cleared = { ...ticket, projectId: null, contractId: null };
+    (tickets.update as jest.Mock).mockResolvedValueOnce(cleared);
+    expect(JSON.parse(resultText(await call(client, "update_ticket", { id: 42, projectId: null })))).toEqual(cleared);
+    expect(tickets.update).toHaveBeenCalledWith(42, expect.objectContaining({ projectId: null }), actor);
+  });
 });
 
 describe("MCP checklist protocol surface", () => {

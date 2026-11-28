@@ -9,6 +9,7 @@ import { sanitizeEmailHtml, htmlToText } from '../services/mail/sanitizeHtml';
 import { parseId } from '../util/ids';
 import { isPlainRecord } from '../util/objects';
 import { hasPrismaCode } from '../util/prismaErrors';
+import { ProjectValidationError } from '../repositories/projectRepository';
 import { CustomFieldValidationError, coerceCustomFieldFilters } from '../services/customFields';
 import { PRIORITY_LIST_TEXT, STATUS_LIST_TEXT, normalizePriority, normalizeStatus } from '../services/ticketVocab';
 import * as customFieldRepo from '../repositories/customFieldRepository';
@@ -44,6 +45,7 @@ const PUBLIC_TICKET_CREATE_FIELDS = [
   'assignee',
   'assigneeId',
   'teamId',
+  'projectId',
   'customFields',
   'dueAt',
 ] as const;
@@ -85,7 +87,7 @@ export function validateTicketInput(value: unknown, creating: boolean): string |
   for (const field of strings) {
     if (value[field] !== undefined && typeof value[field] !== 'string') return `${field} must be a string`;
   }
-  for (const field of ['companyId', 'contactId', 'assigneeId', 'teamId'] as const) {
+  for (const field of ['companyId', 'contactId', 'assigneeId', 'teamId', 'projectId'] as const) {
     const input = value[field];
     if (input !== undefined && input !== null
         && (typeof input !== 'number' || !Number.isInteger(input) || input <= 0)) {
@@ -253,10 +255,12 @@ export async function ticketRoutes(server: FastifyInstance) {
     const page = positiveInteger(query.page, 1);
     const labelId = query.labelId === undefined ? undefined : parseId(query.labelId);
     const teamId = query.teamId === undefined ? undefined : parseId(query.teamId);
+    const projectId = query.projectId === undefined ? undefined : parseId(query.projectId);
     const parentId = query.parentId === undefined ? undefined : parseId(query.parentId);
     if (requestedPageSize === null || page === null) return reply.status(400).send({ error: 'page and pageSize must be positive integers' });
     if (query.labelId !== undefined && labelId === null) return reply.status(400).send({ error: 'labelId must be a positive integer' });
     if (query.teamId !== undefined && teamId === null) return reply.status(400).send({ error: 'teamId must be a positive integer' });
+    if (query.projectId !== undefined && projectId === null) return reply.status(400).send({ error: 'projectId must be a positive integer' });
     if (query.parentId !== undefined && parentId === null) return reply.status(400).send({ error: 'parentId must be a positive integer' });
     if (query.hasParent !== undefined && query.hasParent !== 'true' && query.hasParent !== 'false') {
       return reply.status(400).send({ error: "hasParent must be 'true' or 'false'" });
@@ -273,6 +277,7 @@ export async function ticketRoutes(server: FastifyInstance) {
       regex: query.regex,
       labelId: labelId ?? undefined,
       teamId: teamId ?? undefined,
+      projectId: projectId ?? undefined,
       customFieldEquals: customFieldEquals ?? undefined,
       includeDeleted: query.includeDeleted === 'true',
       // Default working views hide closed tickets; opt in with includeClosed=true
@@ -322,7 +327,7 @@ export async function ticketRoutes(server: FastifyInstance) {
       const ticket = await ticketRepo.create(body, req.actorSub);
       return reply.status(201).send(ticket);
     } catch (error) {
-      if (error instanceof CustomFieldValidationError) return reply.status(400).send({ error: error.message });
+      if (error instanceof CustomFieldValidationError || error instanceof ProjectValidationError) return reply.status(400).send({ error: error.message });
       if (hasPrismaCode(error, 'P2003')) return reply.status(400).send({ error: 'A referenced team, user, company, or contact does not exist' });
       throw error;
     }
@@ -368,7 +373,7 @@ export async function ticketRoutes(server: FastifyInstance) {
     try {
       ticket = await ticketRepo.update(id, req.body as ticketRepo.UpdateTicketInput, req.actorSub);
     } catch (error) {
-      if (error instanceof CustomFieldValidationError) return reply.status(400).send({ error: error.message });
+      if (error instanceof CustomFieldValidationError || error instanceof ProjectValidationError) return reply.status(400).send({ error: error.message });
       if (hasPrismaCode(error, 'P2003')) return reply.status(400).send({ error: 'A referenced team, user, company, or contact does not exist' });
       throw error;
     }

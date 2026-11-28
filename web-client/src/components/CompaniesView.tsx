@@ -193,7 +193,7 @@ function CompanyDetail({ id, onChanged, onOpenTicket, onViewNetwork, onDeleted }
         <Typography variant="h5" sx={{ flexGrow: 1 }}>{company.name}</Typography>
         <Chip label={`${fmtMinutes(minutes)} logged`} color="info" />
         {onViewNetwork && devices.length > 0 && (
-          <Button size="small" startIcon={<HubIcon />} onClick={() => onViewNetwork(company.name)}>Network map</Button>
+          <Button size="small" startIcon={<HubIcon />} onClick={() => onViewNetwork(company.name)}>View devices</Button>
         )}
         <IconButton color="error" onClick={remove}><DeleteIcon /></IconButton>
       </Stack>
@@ -291,7 +291,7 @@ function CompanyDetail({ id, onChanged, onOpenTicket, onViewNetwork, onDeleted }
               ))}
               {devices.length === 0 && <Typography variant="body2" sx={{
                 color: "text.secondary"
-              }}>No devices. Set a device's company to see it here and on the network map.</Typography>}
+              }}>No devices. Set a device's company to see it here and in the device inventory.</Typography>}
             </Stack>
           </CardContent></Card>
         </Grid>

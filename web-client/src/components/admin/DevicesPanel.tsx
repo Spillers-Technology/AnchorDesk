@@ -50,7 +50,7 @@ export default function DevicesPanel({ onNavigate }: { onNavigate: (s: AdminSect
   }, []);
 
   // Resolve an Autocomplete value (known Company or free-typed string) into the
-  // {companyId, companyName} the API expects — mirrors the probe panel so a
+  // {companyId, companyName} the API expects — connects a
   // device's company can be set/cleared inline, scoping ticket device pickers.
   const resolveCompany = (value: api.Company | string | null) => {
     if (!value) return { companyId: null, companyName: null };
@@ -136,9 +136,10 @@ export default function DevicesPanel({ onNavigate }: { onNavigate: (s: AdminSect
                       size="small"
                       options={companies}
                       getOptionLabel={(c) => (typeof c === "string" ? c : c.name)}
+                      disabled={d.netvizOwnsCompany}
                       value={companies.find((c) => c.id === d.companyId) ?? d.companyName ?? null}
                       onChange={(_e, v) => void toast.run(() => api.updateDevice(d.id, resolveCompany(v as api.Company | string | null)), `${name} updated`).then((ok) => ok && reload())}
-                      renderInput={(params) => <TextField {...params} variant="standard" placeholder="—" slotProps={{ ...params.slotProps, htmlInput: { ...params.slotProps.htmlInput, "aria-label": `Company for ${name}` } }} />}
+                      renderInput={(params) => <TextField {...params} variant="standard" placeholder="—" title={d.netvizOwnsCompany ? "Company managed in NetViz" : undefined} slotProps={{ ...params.slotProps, htmlInput: { ...params.slotProps.htmlInput, "aria-label": `Company for ${name}` } }} />}
                     />
                   </TableCell>
                   <TableCell sx={hideOnPhone}>

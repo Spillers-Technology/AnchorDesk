@@ -28,6 +28,7 @@ import {
   DEFAULT_PRIORITY,
 } from "../ticketVocab";
 import { PrioritySignal, StatusSignal } from "./TicketSignals";
+import ProjectPicker from "./ProjectPicker";
 import { useIsPhone } from "../theme/useIsPhone";
 import { SYNC_PROVIDER_LABELS } from "../syncBadges";
 
@@ -42,6 +43,8 @@ const rememberDestination = (jobId: number | "") => {
 
 interface Props {
   open: boolean;
+  projects?: api.Project[];
+  initialProjectId?: number;
   onClose: () => void;
   onCreated: () => void;
 }
@@ -57,8 +60,10 @@ const emptyForm = {
   teamId: "" as number | "",
 };
 
-export default function CreateTicketDialog({ open, onClose, onCreated }: Props) {
+export default function CreateTicketDialog({ open, projects = [], initialProjectId, onClose, onCreated }: Props) {
   const isPhone = useIsPhone();
+  const [projectId, setProjectId] = useState<number | null>(initialProjectId ?? null);
+  const project = projects.find((option) => option.id === projectId && !option.archived) ?? null;
   const [form, setForm] = useState({ ...emptyForm });
   const [assignees, setAssignees] = useState<api.Assignee[]>([]);
   const [companies, setCompanies] = useState<api.Company[]>([]);
@@ -82,6 +87,7 @@ export default function CreateTicketDialog({ open, onClose, onCreated }: Props) 
     api.listTeams().then(setTeams).catch(() => setTeams([]));
     api.listCustomFields().then(setCustomFieldDefs).catch(() => setCustomFieldDefs([]));
     setPartial(null);
+    setProjectId(initialProjectId ?? null);
     api.listSyncDestinations()
       .then((found) => {
         setDestinations(found);
@@ -89,7 +95,7 @@ export default function CreateTicketDialog({ open, onClose, onCreated }: Props) 
         setSyncJobId(found.some((d) => d.jobId === last && !d.blocker) ? last : "");
       })
       .catch(() => setDestinations([]));
-  }, [open]);
+  }, [open, initialProjectId]);
 
   const pickCompany = async (value: api.Company | string | null) => {
     let c: api.Company | null = null;
@@ -135,6 +141,7 @@ export default function CreateTicketDialog({ open, onClose, onCreated }: Props) 
         contactId: contactId === "" ? undefined : contactId,
         assigneeId: form.assigneeId === "" ? undefined : form.assigneeId,
         assignee: assignee ? assignee.displayName || assignee.username : undefined,
+        projectId: project?.id,
         teamId: form.teamId === "" ? undefined : form.teamId,
         customFields,
       })) as { id: number; ticketNumber?: string | null };
@@ -173,7 +180,7 @@ export default function CreateTicketDialog({ open, onClose, onCreated }: Props) 
           )}
           <TextField label="Title" required value={form.title} onChange={(e) => setField("title", e.target.value)} fullWidth autoFocus />
           <TextField label="Summary" value={form.summary} onChange={(e) => setField("summary", e.target.value)} fullWidth />
-          <TextField label="Description" value={form.description} onChange={(e) => setField("description", e.target.value)} fullWidth multiline rows={4} />
+          <TextField label="Description" value={form.description} onChange={(e) => setField("description", e.target.value)} fullWidth multiline rows={4} helperText="Markdown supported" />
           <Stack direction="row" spacing={2}>
             <FormControl fullWidth size="small">
               <InputLabel>Status</InputLabel>
@@ -233,6 +240,12 @@ export default function CreateTicketDialog({ open, onClose, onCreated }: Props) 
               {teams.map((team) => <MenuItem key={team.id} value={team.id}>{team.name}</MenuItem>)}
             </Select>
           </FormControl>
+          {projects.some((option) => !option.archived) && (
+            <Stack spacing={0.5}>
+              <ProjectPicker projects={projects.filter((option) => !option.archived)} value={project} onChange={(option) => setProjectId(option?.id ?? null)} />
+              {project?.contract && <Typography variant="body2" color="text.secondary">Contract · {project.contract.name}</Typography>}
+            </Stack>
+          )}
           {destinations.length > 0 && (
             <FormControl fullWidth size="small">
               <InputLabel shrink id="create-sync-destination-label">Sync to external PSA</InputLabel>

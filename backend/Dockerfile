@@ -14,7 +14,6 @@ RUN npx prisma generate
 
 COPY . .
 RUN npm run build
-RUN install -D src/services/oui/oui_data.gz dist/src/services/oui/oui_data.gz
 
 ENV NODE_ENV=production
 

@@ -1,8 +1,6 @@
 import { DeviceSource, Prisma } from '@prisma/client';
 import { prisma } from '../db/prisma';
 import * as audit from './auditRepository';
-import { classifyHost } from '../services/deviceClassify';
-import { vendorForMac } from '../services/oui';
 import {
   macIdentityVariants,
   mergeExternalObservation,
@@ -132,28 +130,6 @@ function toData(input: CreateDeviceInput) {
   };
 }
 
-function portNumbers(value: unknown): number[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((entry) => typeof entry === 'number' ? entry : Number((entry as { port?: unknown })?.port))
-    .filter((port) => Number.isInteger(port) && port > 0 && port <= 65535);
-}
-
-/** Fill missing intelligence without replacing values supplied by an RMM/user. */
-function enrich(input: CreateDeviceInput, current?: { hostname: string | null; macAddress: string | null; vendor: string | null; deviceType: string | null; openPorts: unknown }): CreateDeviceInput {
-  const enriched = { ...input };
-  const mac = input.macAddress ?? current?.macAddress;
-  const suppliedVendor = input.vendor?.trim();
-  const existingVendor = current?.vendor?.trim();
-  const vendor = suppliedVendor || existingVendor || (mac ? vendorForMac(mac) : '');
-  const ports = portNumbers(input.openPorts ?? current?.openPorts);
-  if (!suppliedVendor && !existingVendor && vendor) enriched.vendor = vendor;
-  if (!input.deviceType?.trim() && !current?.deviceType?.trim()) {
-    enriched.deviceType = classifyHost({ vendor, hostname: input.hostname ?? current?.hostname, openPorts: ports });
-  }
-  return enriched;
-}
-
 export async function list(opts: DeviceListOptions = {}) {
   const { page = 1, pageSize = 100, ...filters } = opts;
   const where: Prisma.DeviceWhereInput = {};
@@ -182,13 +158,12 @@ export async function getById(id: number) {
     where: { id },
     include: {
       ...deviceInclude,
-      ticketLinks: { include: { ticket: { select: { id: true, title: true, status: true } } } },
+      ticketLinks: { include: { ticket: { select: { id: true, ticketNumber: true, title: true, status: true } } } },
     },
   });
 }
 
 export async function create(input: CreateDeviceInput, actorSub: string) {
-  input = enrich(input);
   const primary = normalizedPrimaryIdentity(input.externalProvider, input.externalId);
   const createData = {
     ...toData(input),
@@ -229,13 +204,15 @@ export async function update(id: number, input: UpdateDeviceInput, actorSub: str
     const before = await tx.device.findUnique({ where: { id } });
     if (!before) return null;
     assertPrimaryIdentityUnchanged(before, input);
+    if (before.netvizOwnsCompany && (input.companyId !== undefined || input.companyName !== undefined)) {
+      throw new Error('Manage this device’s company assignment in NetViz.');
+    }
 
-    const enriched = enrich(input, before);
     const {
       externalId: _externalId,
       externalProvider: _externalProvider,
       ...safeData
-    } = toData(enriched);
+    } = toData(input);
     const timestamps = monotonicTimestampPatch(before, input);
     if (input.firstSeenAt !== undefined) safeData.firstSeenAt = timestamps.firstSeenAt;
     if (input.lastSeenAt !== undefined) safeData.lastSeenAt = timestamps.lastSeenAt;
@@ -342,7 +319,7 @@ async function companyScopedCandidate<T extends { companyId: number | null; comp
   return candidates.find((candidate) => sameCompanyIdentity(candidate, input)) ?? null;
 }
 
-async function findByPhysicalIdentity(db: DeviceStore, input: CreateDeviceInput) {
+async function findByPhysicalIdentity(db: DeviceStore, input: CreateDeviceInput, requireStrongIdentity: boolean) {
   const macVariants = macIdentityVariants(input.macAddress);
   if (macVariants.length) {
     return db.device.findFirst({
@@ -367,7 +344,7 @@ async function findByPhysicalIdentity(db: DeviceStore, input: CreateDeviceInput)
     return companyScopedCandidate(candidates, input);
   }
 
-  if (input.hostname?.trim() && (input.companyId != null || normalizeCompanyName(input.companyName))) {
+  if (!requireStrongIdentity && input.hostname?.trim() && (input.companyId != null || normalizeCompanyName(input.companyName))) {
     const candidates = await db.device.findMany({
       where: {
         hostname: { equals: input.hostname.trim(), mode: 'insensitive' },
@@ -501,18 +478,21 @@ export async function upsertExternal(
   externalId: string,
   externalProvider: string,
   input: CreateDeviceInput,
-  actorSub: string
+  actorSub: string,
+  options: { netvizCompanyOverride?: boolean } = {},
 ) {
   externalId = externalId.trim();
   externalProvider = externalProvider.trim();
   if (!externalId || !externalProvider) throw new Error('external id and provider are required');
   const observedAt = input.lastSeenAt ?? new Date();
+  const managedByNetviz = externalProvider === 'netviz' && options.netvizCompanyOverride !== undefined;
+  const assignedByNetviz = managedByNetviz && (input.companyId != null || options.netvizCompanyOverride === true);
 
   const result = await withIdentityTransaction(async (tx) => {
     const claim = await findExternalClaim(tx, externalProvider, externalId);
     const existing = claim.deviceId != null
       ? await tx.device.findUnique({ where: { id: claim.deviceId } })
-      : await findByPhysicalIdentity(tx, input);
+      : await findByPhysicalIdentity(tx, input, managedByNetviz);
 
     if (existing) {
       const currentPrimary = normalizedPrimaryIdentity(existing.externalProvider, existing.externalId);
@@ -538,7 +518,20 @@ export async function upsertExternal(
         externalId: _externalId,
         externalProvider: _externalProvider,
         ...safeData
-      } = toData(enrich(merged, existing));
+      } = toData(merged);
+      if (managedByNetviz) {
+        safeData.probeId = input.probeId;
+        if (assignedByNetviz || existing.netvizOwnsCompany) {
+          Object.assign(safeData, {
+            companyId: input.companyId ?? null,
+            companyName: input.companyName ?? null,
+            netvizOwnsCompany: true,
+          });
+        }
+      } else if (existing.netvizOwnsCompany) {
+        delete safeData.companyId;
+        delete safeData.companyName;
+      }
       if (primaryProvider || adoptingPrimary) {
         Object.assign(safeData, {
           externalId: ref.externalId,
@@ -557,11 +550,11 @@ export async function upsertExternal(
       };
     }
 
-    const enriched = enrich(input);
     const device = await tx.device.create({
       data: {
-        ...toData(enriched),
+        ...toData(input),
         source: input.source ?? sourceForProvider(externalProvider),
+        netvizOwnsCompany: assignedByNetviz,
         externalId,
         externalProvider,
       },

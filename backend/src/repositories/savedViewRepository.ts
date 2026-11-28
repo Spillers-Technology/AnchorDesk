@@ -12,13 +12,14 @@ export interface SavedViewFilters {
   regex?: string;
   labelId?: number;
   teamId?: number;
+  projectId?: number;
   customFields?: Record<string, string | number | boolean>;
   includeClosed?: boolean;
 }
 
 export class SavedViewValidationError extends Error {}
 
-const FILTER_KEYS = new Set(['status', 'assignee', 'company', 'q', 'regex', 'labelId', 'teamId', 'customFields', 'includeClosed']);
+const FILTER_KEYS = new Set(['status', 'assignee', 'company', 'q', 'regex', 'labelId', 'teamId', 'projectId', 'customFields', 'includeClosed']);
 
 /** Validate and normalize the replayable /tickets query stored in a view. */
 export function normalizeSavedViewFilters(value: unknown): SavedViewFilters {
@@ -39,7 +40,7 @@ export function normalizeSavedViewFilters(value: unknown): SavedViewFilters {
     const normalized = field.trim();
     if (normalized) out[key] = normalized;
   }
-  for (const key of ['labelId', 'teamId'] as const) {
+  for (const key of ['labelId', 'teamId', 'projectId'] as const) {
     const field = input[key];
     if (field === undefined) continue;
     if (typeof field !== 'number' || !Number.isInteger(field) || field <= 0) {

@@ -7,6 +7,7 @@ import EmailOutlined from "@mui/icons-material/EmailOutlined";
 import RouterOutlined from "@mui/icons-material/RouterOutlined";
 import DevicesOutlined from "@mui/icons-material/DevicesOutlined";
 import HistoryOutlined from "@mui/icons-material/HistoryOutlined";
+import FolderOutlined from "@mui/icons-material/FolderOutlined";
 import TimerOutlined from "@mui/icons-material/TimerOutlined";
 import LabelOutlined from "@mui/icons-material/LabelOutlined";
 import TuneOutlined from "@mui/icons-material/TuneOutlined";
@@ -22,7 +23,7 @@ import SyncOutlined from "@mui/icons-material/SyncOutlined";
 
 export type AdminSection =
   | "overview" | "users" | "auth" | "integrations" | "interface" | "sla" | "mailboxes" | "mail" | "labels"
-  | "teams" | "custom-fields" | "checklists" | "knowledge-base" | "automations" | "customer-portal"
+  | "projects" | "teams" | "custom-fields" | "checklists" | "knowledge-base" | "automations" | "customer-portal"
   | "portal-registrations" | "ticket-sync" | "probes" | "devices" | "audit";
 
 export interface NavItem {
@@ -52,6 +53,7 @@ export const NAV_GROUPS: { heading: string | null; items: NavItem[] }[] = [
   {
     heading: "Ticketing",
     items: [
+      { id: "projects", label: "Projects & contracts", description: "Ticket projects, technicians and service expectations", icon: FolderOutlined },
       { id: "sla", label: "SLA Policies", description: "Response and resolution targets", icon: TimerOutlined, keywords: "deadline response resolution breach" },
       { id: "labels", label: "Labels", description: "Managed ticket tags", icon: LabelOutlined, keywords: "tags colors" },
       { id: "custom-fields", label: "Custom Fields", description: "Structured data on every ticket", icon: DynamicFormOutlined, keywords: "fields schema select" },
