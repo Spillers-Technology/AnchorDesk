@@ -11,7 +11,7 @@
  * Deadlines are measured from ticket creation, so recomputing after a priority
  * change keeps the clock honest rather than resetting it.
  */
-import { SlaPolicy } from '@prisma/client';
+import { Prisma, SlaPolicy } from '@prisma/client';
 import { prisma } from '../db/prisma';
 
 export interface SlaFields {
@@ -79,8 +79,9 @@ export function pickPolicy(
 export async function resolvePolicy(
   priority: string | null | undefined,
   companyId: number | null | undefined,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<SlaPolicy | null> {
-  const candidates = await prisma.slaPolicy.findMany({ where: { enabled: true } });
+  const candidates = await db.slaPolicy.findMany({ where: { enabled: true, contractId: null } });
   return pickPolicy(candidates, priority, companyId);
 }
 
@@ -89,8 +90,12 @@ export async function computeSlaFields(
   priority: string | null | undefined,
   companyId: number | null | undefined,
   from: Date,
+  options?: { contractId: number | null; tx: Prisma.TransactionClient },
 ): Promise<SlaFields> {
-  const policy = await resolvePolicy(priority, companyId);
+  const contractPolicy = options?.contractId == null
+    ? null
+    : await options.tx.slaPolicy.findUnique({ where: { contractId: options.contractId } });
+  const policy = contractPolicy?.enabled ? contractPolicy : await resolvePolicy(priority, companyId, options?.tx);
   if (!policy) {
     return {
       slaPolicyId: null,

@@ -47,6 +47,8 @@ import { Ticket, Note } from "../interfaces";
 import NotesSection from "./NotesSection";
 import ChecklistSection from "./ChecklistSection";
 import RichTextEditor from "./RichTextEditor";
+import ProjectPicker from "./ProjectPicker";
+import { isRichDescription, renderTicketDescription } from "../ticketDescription";
 import HtmlContent from "./HtmlContent";
 import RunScriptDialog from "./RunScriptDialog";
 import SlaChip from "./SlaChip";
@@ -56,7 +58,7 @@ import { SYNC_PROVIDER_LABELS } from "../syncBadges";
 import * as api from "../api/client";
 import { TICKET_STATUSES, TICKET_PRIORITIES } from "../ticketVocab";
 import { PrioritySignal, StatusSignal } from "./TicketSignals";
-import { htmlToPlainText, isRichTextEmpty, toEditorHtml } from "../html";
+import { htmlToPlainText, isRichTextEmpty, sanitizeHtml } from "../html";
 import { useIsPhone } from "../theme/useIsPhone";
 import TicketHistory from "./TicketHistory";
 import MergeTicketDialog from "./MergeTicketDialog";
@@ -67,6 +69,7 @@ interface TicketDialogProps {
   open: boolean;
   onClose: () => void;
   notes: Note[];
+  projects?: api.Project[];
   currentUser: any;
   /** Called after a successful edit so the parent list reflects the change. */
   onUpdated?: (field?: string) => void;
@@ -87,6 +90,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
   open,
   onClose,
   notes,
+  projects = [],
   currentUser,
   onUpdated,
   onNotesChanged,
@@ -430,6 +434,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
         ).length
       : 0;
 
+  const [projectSaving, setProjectSaving] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
   const persist = useCallback(async (data: Record<string, unknown>): Promise<boolean> => {
@@ -490,6 +495,15 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
   const externalProvider = full?.externalProvider as string | undefined;
   const created = full?.createdAt ? new Date(full.createdAt).toLocaleString() : ticket.dateEntered;
   const description = full?.description ?? ticket.ticketSummary;
+  const project = full
+    ? (full.project?.id === full.projectId ? full.project : projects.find((option) => option.id === full.projectId))
+    : ticket.project && { ...ticket.project, archived: false };
+  const contract = full?.contract?.id === full?.contractId
+    ? full?.contract
+    : projects.find((option) => option.contract?.id === full?.contractId)?.contract;
+  const responseDueAt = full ? full.responseDueAt : ticket.responseDueAt;
+  const resolutionDueAt = full ? full.dueAt ?? full.resolutionDueAt : ticket.dueAt ?? ticket.resolutionDueAt;
+  const formatDeadline = (value?: string | null) => value ? new Date(value).toLocaleString() : "—";
   const hasIntegrations = source !== "local" || devices.length > 0 || jobs.length > 0;
   const relationParent = (full?.parent ?? null) as RelatedTicketSummary | null;
   const relationChildren = (Array.isArray(full?.children) ? full.children : []) as RelatedTicketChild[];
@@ -656,6 +670,59 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
         <Grid container spacing={2}>
           {/* Main column */}
           <Grid size={{ xs: 12, md: 7 }}>
+            <Card>
+              <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
+                <Typography variant="subtitle2" gutterBottom sx={{
+                  color: "text.secondary"
+                }}>Description</Typography>
+                <DescriptionEditor value={description} onSave={canMutate ? (v) => persist({ description: v }) : undefined} />
+              </CardContent>
+            </Card>
+
+            {(project || contract || (canMutate && projects.some((option) => !option.archived))) && (
+              <Card variant="outlined" sx={{ mt: 2 }}>
+                <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
+                  <Stack spacing={1.5}>
+                    {canMutate ? (
+                      <ProjectPicker
+                        projects={projects.filter((option) => !option.archived)}
+                        value={project ?? null}
+                        disabled={!full || projectSaving}
+                        onChange={async (option) => {
+                          setProjectSaving(true);
+                          try {
+                            await persist({ projectId: option?.id ?? null });
+                          } finally {
+                            setProjectSaving(false);
+                          }
+                        }}
+                      />
+                    ) : project && <Typography variant="subtitle2">Project · {project.name}</Typography>}
+                    {contract && (
+                      <Box>
+                        <Typography variant="subtitle2">Contract · {contract.name}</Typography>
+                        {contract.expectations && (
+                          <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                            {contract.expectations}
+                          </Typography>
+                        )}
+                      </Box>
+                    )}
+                    {(responseDueAt || resolutionDueAt) && (
+                      <Stack direction={{ xs: "column", sm: "row" }} spacing={{ xs: 0.5, sm: 2 }}>
+                        <Typography variant="body2" color="text.secondary">
+                          Response due · {formatDeadline(responseDueAt)}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                          {full?.dueAt ? "Manual deadline" : "Resolution due"} · {formatDeadline(resolutionDueAt)}
+                        </Typography>
+                      </Stack>
+                    )}
+                  </Stack>
+                </CardContent>
+              </Card>
+            )}
+
             {effectiveMergedIntoId == null && (relationParent || relationChildren.length > 0 || canMutate) && (
               <TicketRelationsCard
                 ticketId={ticket.localId}
@@ -671,15 +738,6 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
                 onError={setRelationError}
               />
             )}
-
-            <Card>
-              <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-                <Typography variant="subtitle2" gutterBottom sx={{
-                  color: "text.secondary"
-                }}>Description</Typography>
-                <DescriptionEditor value={description} onSave={(v) => persist({ description: v })} />
-              </CardContent>
-            </Card>
 
             <Card sx={{ mt: 2 }}>
               <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
@@ -2084,38 +2142,37 @@ function DescriptionEditor({
   onSave,
 }: {
   value: string;
-  onSave: (value: string) => boolean | void | Promise<boolean | void>;
+  onSave?: (value: string) => boolean | void | Promise<boolean | void>;
 }) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(toEditorHtml(value));
+  const [richEditor, setRichEditor] = useState(false);
+  const [draft, setDraft] = useState("");
+  const preview = useMemo(() => renderTicketDescription(value), [value]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!editing) setDraft(toEditorHtml(value));
-  }, [editing, value]);
-
-  const current = toEditorHtml(value);
+  const current = richEditor ? sanitizeHtml(value) : value;
   const dirty = draft !== current;
 
   const startEdit = () => {
-    setDraft(toEditorHtml(value));
+    const rich = isRichDescription(value);
+    setRichEditor(rich);
+    setDraft(rich ? sanitizeHtml(value) : value);
     setError(null);
     setEditing(true);
   };
 
   const cancel = () => {
-    setDraft(toEditorHtml(value));
     setError(null);
     setEditing(false);
   };
 
   const save = async () => {
-    if (!dirty) return;
+    if (!dirty || !onSave) return;
     setSaving(true);
     setError(null);
     try {
-      const body = isRichTextEmpty(draft) ? "" : draft;
+      const body = richEditor && isRichTextEmpty(draft) ? "" : draft;
       const ok = await onSave(body);
       if (ok === false) {
         setError("Save failed.");
@@ -2133,7 +2190,11 @@ function DescriptionEditor({
     return (
       <Stack spacing={1.25}>
         {error && <Alert severity="error">{error}</Alert>}
-        <RichTextEditor value={draft} onChange={setDraft} minHeight={190} />
+        {richEditor ? (
+          <RichTextEditor value={draft} onChange={setDraft} minHeight={190} />
+        ) : (
+          <TextField label="Description" value={draft} onChange={(event) => setDraft(event.target.value)} multiline minRows={6} helperText="Markdown supported" />
+        )}
         <Stack direction="row" spacing={1} sx={{
           justifyContent: "flex-end"
         }}>
@@ -2153,13 +2214,15 @@ function DescriptionEditor({
       alignItems: "flex-start"
     }}>
       <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-        <HtmlContent value={value} emptyText="No description." />
+        <HtmlContent value={preview} emptyText="No description." />
       </Box>
-      <Tooltip title="Edit description">
-        <IconButton aria-label="Edit description" onClick={startEdit}>
-          <EditIcon />
-        </IconButton>
-      </Tooltip>
+      {onSave && (
+        <Tooltip title="Edit description">
+          <IconButton aria-label="Edit description" onClick={startEdit}>
+            <EditIcon />
+          </IconButton>
+        </Tooltip>
+      )}
     </Stack>
   );
 }

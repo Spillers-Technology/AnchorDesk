@@ -302,7 +302,7 @@ describe('frozen TicketSlaSnapshot history', () => {
     await updateTicket(42, { status: 'In Progress' }, 'alice');
 
     expect(computeSla).toHaveBeenCalledTimes(2);
-    expect(computeSla).toHaveBeenLastCalledWith('High', 7, established);
+    expect(computeSla).toHaveBeenLastCalledWith('High', 7, established, expect.objectContaining({ tx: expect.anything() }));
     expect(db.ticketSlaSnapshot.create).toHaveBeenCalledTimes(1);
     expect(db.ticketSlaSnapshot.create).toHaveBeenCalledWith({
       data: {
@@ -378,7 +378,7 @@ describe('frozen TicketSlaSnapshot history', () => {
 
     await updateTicket(42, { companyId: null }, 'admin');
 
-    expect(computeSla).toHaveBeenCalledWith('Medium', null, established);
+    expect(computeSla).toHaveBeenCalledWith('Medium', null, established, expect.objectContaining({ tx: expect.anything() }));
     expect(db.ticket.update).toHaveBeenCalledWith({
       where: { id: 42 },
       data: expect.objectContaining({

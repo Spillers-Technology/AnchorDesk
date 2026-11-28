@@ -712,6 +712,22 @@ const assignees = [
   { id: 3, username: "sam", displayName: "Sam Rivera", role: "technician" },
 ];
 
+const contracts = [{
+  id: 1, name: "ACME managed network", expectations: "Coordinate downtime with plant operations before changing the firewall.",
+  slaPolicy: { responseMinutes: 30, resolutionMinutes: 240, enabled: true },
+}];
+const projects = [{
+  id: 1, name: "Plant network refresh", archived: false, contract: contracts[0],
+  members: assignees.slice(0, 2).map((user) => ({ user })),
+}];
+Object.assign(ticketRows[0], {
+  projectId: 1,
+  project: { id: 1, name: projects[0].name },
+  contractId: 1,
+  contract: contracts[0],
+  description: "Users lose **ERP access** during shift change. The firewall stays online.\n\n- Started after ISP failover testing\n- Impacts shipping and receiving\n- Review tunnel \`ACME-ERP\`",
+});
+
 const managedUsers = assignees.map((user) => ({
   ...user,
   email: `${user.username}@example.com`,
@@ -2277,15 +2293,22 @@ export async function handleApi(route) {
     });
   }
 
+  if (method === "GET" && apiPath === "/projects") return json(route, projects);
+  if (method === "GET" && apiPath === "/contracts") return json(route, contracts);
+  if (method === "GET" && apiPath === "/netviz/status") {
+    return json(route, { configured: true, consoleUrl: "https://netviz.example.com", lastRun: { completedAt: new Date().toISOString(), probes: 2, devices: devices.length, errors: [] } });
+  }
   if (method === "GET" && apiPath === "/tickets") {
     const includeClosed = url.searchParams.get("includeClosed") === "true";
     const status = url.searchParams.get("status");
     const teamId = url.searchParams.get("teamId");
+    const projectId = url.searchParams.get("projectId");
     const customFieldFilters = [...url.searchParams.entries()].filter(([key]) => key.startsWith("cf."));
     const q = (url.searchParams.get("q") || "").toLowerCase();
     let items = ticketRows.filter((t) => includeClosed || t.status !== "Closed");
     if (status) items = items.filter((t) => t.status === status);
     if (teamId) items = items.filter((t) => t.teamId === Number(teamId));
+    if (projectId) items = items.filter((t) => t.projectId === Number(projectId));
     for (const [param, value] of customFieldFilters) {
       const key = param.slice(3);
       items = items.filter((ticket) => String(ticket.customFields?.[key] ?? "") === value);
@@ -2714,7 +2737,7 @@ export async function handleApi(route) {
           ...device,
           ticketLinks: ticketRows
             .filter((t) => (device.id === 201 ? [101] : device.id === 204 ? [106] : []).includes(t.id))
-            .map((ticket) => ({ ticket: { id: ticket.id, title: ticket.title, status: ticket.status } })),
+            .map((ticket) => ({ ticket: { id: ticket.id, ticketNumber: ticket.ticketNumber, title: ticket.title, status: ticket.status } })),
         })
       : json(route, { error: "not found" }, 404);
   }

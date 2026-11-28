@@ -48,11 +48,13 @@ import { startScriptScheduler } from './services/scriptScheduler';
 import { startImapScheduler } from './services/imapScheduler';
 import { startSlaScheduler } from './services/slaScheduler';
 import { startSyncScheduler } from './services/syncScheduler';
+import { startNetVizSync } from './services/netvizSync';
 import { initWsHub } from './services/realtime/wsHub';
 import { initTicketEventSubscriber } from './services/realtime/ticketEventSubscriber';
 import { initNotificationService } from './services/notificationService';
 import { initAutomationService } from './services/automation/automationService';
 import { teamRoutes } from './routes/teams';
+import { projectRoutes } from './routes/projects';
 import { customFieldRoutes } from './routes/customFields';
 import { automationRoutes } from './routes/automations';
 import { savedViewRoutes } from './routes/views';
@@ -144,6 +146,7 @@ async function start() {
   server.register(checklistRoutes);
   // Teams (queues/groups) — ticket routing + membership
   server.register(teamRoutes);
+  server.register(projectRoutes);
   // Custom ticket field definitions (values ride on Ticket.customFields)
   server.register(customFieldRoutes);
   // Automation rules (when/if/then; includes SLA escalations)
@@ -239,6 +242,7 @@ async function start() {
   startSlaScheduler(server.log);
   // Reconcile enabled external ticket providers (ConnectWise / Jira).
   startSyncScheduler(server.log);
+  startNetVizSync(server.log);
 
   // Sweep expired sessions + spent OAuth auth codes hourly.
   setInterval(() => {

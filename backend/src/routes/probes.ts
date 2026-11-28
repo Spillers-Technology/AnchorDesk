@@ -5,7 +5,7 @@ import * as deviceRepo from '../repositories/deviceRepository';
 import { NetVizProvider } from '../providers/NetVizProvider';
 import { requireRole } from '../middleware/auth';
 
-interface IdParam { id: string }
+import { netvizStatus, syncNetViz } from '../services/netvizSync';
 
 /** Resolve the calling probe from the X-Probe-Key header. */
 async function authProbe(req: FastifyRequest, reply: FastifyReply): Promise<Probe | null> {
@@ -29,28 +29,11 @@ export async function probeRoutes(server: FastifyInstance) {
     return reply.send(await probeRepo.list());
   });
 
-  // Register a probe — apiKey is returned ONCE here and never again.
-  server.post('/probes', { preHandler: requireRole('admin') }, async (req: FastifyRequest, reply: FastifyReply) => {
-    const body = req.body as probeRepo.CreateProbeInput;
-    if (!body?.name) return reply.status(400).send({ error: 'name is required' });
-
-    const probe = await probeRepo.create(body, req.actorSub);
-    return reply.status(201).send(probe); // includes apiKey
-  });
-
-  // Update a probe — primarily to associate it with a Company (which then flows
-  // to its discovered devices on the next ingest).
-  server.patch<{ Params: IdParam }>('/probes/:id', { preHandler: requireRole('admin') }, async (req, reply) => {
-    const body = (req.body ?? {}) as probeRepo.UpdateProbeInput;
-    const probe = await probeRepo.update(parseInt(req.params.id), body, req.actorSub);
-    if (!probe) return reply.status(404).send({ error: 'Probe not found' });
-    return reply.send(probe);
-  });
-
-  server.delete<{ Params: IdParam }>('/probes/:id', { preHandler: requireRole('admin') }, async (req, reply) => {
-    const probe = await probeRepo.remove(parseInt(req.params.id), req.actorSub);
-    if (!probe) return reply.status(404).send({ error: 'Probe not found' });
-    return reply.status(204).send();
+  server.get('/netviz/status', { preHandler: requireRole('admin') }, netvizStatus);
+  server.post('/netviz/sync', { preHandler: requireRole('admin') }, async (req, reply) => {
+    if (!netvizStatus().configured) return reply.status(409).send({ error: 'NetViz inventory sync is not configured.' });
+    const result = await syncNetViz(req.actorSub);
+    return reply.send(result);
   });
 
   // --- probe self-service (X-Probe-Key, OIDC-exempt via /probe/ prefix) ---

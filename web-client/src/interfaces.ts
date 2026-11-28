@@ -49,6 +49,7 @@ export interface Ticket {
   ticketTitle: string;
   assignee?: string;
   teamId?: number | null;
+  project?: { id: number; name: string } | null;
   team?: { id: number; name: string } | null;
   customFields?: Record<string, unknown>;
   technician: Technician | null;

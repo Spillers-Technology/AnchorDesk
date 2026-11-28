@@ -111,7 +111,7 @@ export function buildChecks(o: api.AdminOverview, s: SetupData): Check[] {
   }
 
   checks.push(o.probes.total === 0
-    ? { id: "probes", title: "Network discovery", detail: "No netviz probe registered. Optional — feeds the Network map.", tone: "neutral", optional: true, go: "probes", fix: "Register" }
+    ? { id: "probes", title: "Network discovery", detail: "No NetViz probes imported. Optional — feeds the device inventory.", tone: "neutral", optional: true, go: "probes", fix: "Register" }
     : o.probes.online < o.probes.total
       ? { id: "probes", title: "Network discovery", detail: `${o.probes.total - o.probes.online} of ${o.probes.total} probes aren't reporting.`, tone: "warning", optional: true, go: "probes", fix: "Check" }
       : { id: "probes", title: "Network discovery", detail: `All ${o.probes.total} probe${o.probes.total === 1 ? "" : "s"} reporting.`, tone: "success", optional: true, go: "probes", fix: "Review" });

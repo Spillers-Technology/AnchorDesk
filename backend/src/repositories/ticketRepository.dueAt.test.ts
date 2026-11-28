@@ -108,7 +108,7 @@ describe('ticketRepository.update dueAt handling', () => {
 
     await update(42, { priority: 'High' }, 'alice');
 
-    expect(computeSla).toHaveBeenCalledWith('High', 7, existingTicket().createdAt);
+    expect(computeSla).toHaveBeenCalledWith('High', 7, existingTicket().createdAt, expect.objectContaining({ tx: expect.anything() }));
     const data = ticketUpdate.mock.calls[0][0].data;
     expect(data.slaPolicyId).toBe(2);
     expect(data.resolutionDueAt).toEqual(new Date('2026-07-15T12:00:00Z'));

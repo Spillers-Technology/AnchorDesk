@@ -6,6 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { z } from 'zod';
 import * as tickets from '../repositories/ticketRepository';
+import { listProjects, ProjectValidationError } from '../repositories/projectRepository';
 import * as ticketFeedback from '../repositories/ticketFeedbackRepository';
 import * as notes from '../repositories/noteRepository';
 import * as audit from '../repositories/auditRepository';
@@ -48,6 +49,7 @@ export const READ_ONLY_MCP_TOOLS = new Set([
   'search_tickets',
   'list_labels',
   'list_teams',
+  'list_projects',
   'list_custom_fields',
   'list_saved_views',
   'search_kb_articles',
@@ -149,6 +151,7 @@ export function buildMcpServer(actor: string, userId: number, role: UserRole): M
       regex: z.string().max(500).optional().describe('Case-insensitive POSIX regular expression across ticket text'),
       labelId: z.number().int().optional().describe('Filter to tickets carrying this label id (see list_labels)'),
       teamId: z.number().int().optional().describe('Filter to tickets routed to this team/queue (see list_teams)'),
+      projectId: z.number().int().positive().optional().describe('Filter to tickets in this project (see list_projects)'),
       customFields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional()
         .describe('Exact-match custom field filters keyed by field key (see list_custom_fields); combine with other filters or replay a saved view'),
       includeClosed: z.boolean().optional().default(false).describe('Include Closed tickets when no explicit status is selected'),
@@ -210,6 +213,7 @@ export function buildMcpServer(actor: string, userId: number, role: UserRole): M
       companyName: z.string().optional(),
       assignee: z.string().optional(),
       teamId: z.number().int().optional().describe('Route the ticket to a team/queue (see list_teams)'),
+      projectId: z.number().int().positive().optional().describe('Assign the ticket to a project and inherit its contract (see list_projects)'),
       customFields: z.record(z.string(), z.unknown()).optional().describe('Custom field values keyed by field key (see list_custom_fields)'),
       dueAt: z.string().datetime({ offset: true }).optional().describe('Manual deadline (ISO 8601) — overrides the SLA resolution target while set'),
     },
@@ -226,7 +230,7 @@ export function buildMcpServer(actor: string, userId: number, role: UserRole): M
         );
         return { content: [{ type: 'text', text: JSON.stringify(ticket, null, 2) }] };
       } catch (err) {
-        if (err instanceof CustomFieldValidationError) {
+        if (err instanceof CustomFieldValidationError || err instanceof ProjectValidationError) {
           return { content: [{ type: 'text', text: err.message }], isError: true };
         }
         throw err;
@@ -247,6 +251,7 @@ export function buildMcpServer(actor: string, userId: number, role: UserRole): M
       assignee: z.string().optional(),
       companyName: z.string().optional(),
       teamId: z.number().int().nullable().optional().describe('Route to a team/queue; null clears it (see list_teams)'),
+      projectId: z.number().int().positive().nullable().optional().describe('Change the ticket project and inherited contract; null clears both'),
       customFields: z.record(z.string(), z.unknown()).optional().describe('Partial custom field values to merge; null clears a key (see list_custom_fields)'),
       dueAt: z.string().datetime({ offset: true }).nullable().optional().describe('Manual deadline (ISO 8601) — overrides the SLA resolution target; null clears it (falls back to SLA)'),
     },
@@ -270,7 +275,7 @@ export function buildMcpServer(actor: string, userId: number, role: UserRole): M
         );
         return { content: [{ type: 'text', text: JSON.stringify(updated, null, 2) }] };
       } catch (err) {
-        if (err instanceof CustomFieldValidationError) {
+        if (err instanceof CustomFieldValidationError || err instanceof ProjectValidationError) {
           return { content: [{ type: 'text', text: err.message }], isError: true };
         }
         throw err;
@@ -746,6 +751,13 @@ export function buildMcpServer(actor: string, userId: number, role: UserRole): M
     async () => {
       return { content: [{ type: 'text', text: JSON.stringify(await teams.list(), null, 2) }] };
     },
+  );
+
+  server.tool(
+    'list_projects',
+    'List AnchorDesk projects with technician membership, contracts and their SLA targets.',
+    {},
+    async () => ({ content: [{ type: 'text', text: JSON.stringify(await listProjects(), null, 2) }] }),
   );
 
   server.tool(

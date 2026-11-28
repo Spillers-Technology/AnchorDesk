@@ -2,7 +2,9 @@ import { Prisma, Ticket, TicketSource, SyncState } from '@prisma/client';
 import { prisma } from '../db/prisma';
 import * as audit from './auditRepository';
 import { publish, TicketMetricContext } from '../services/realtime/eventBus';
+import { marked } from 'marked';
 import { computeSlaFields } from '../services/sla';
+import { inheritProjectContract } from './projectRepository';
 import { getTickets } from '../services/settingsService';
 import { sanitizeEmailHtml } from '../services/mail/sanitizeHtml';
 import { clamp } from '../util/strings';
@@ -28,6 +30,7 @@ export interface TicketListOptions {
   labelId?: number;
   /** Filter to tickets routed to a given team (queue). */
   teamId?: number;
+  projectId?: number;
   /** Exclude soft-deleted tickets (status = 'Deleted'). Default true. */
   includeDeleted?: boolean;
   /** Include closed tickets. When explicitly false, status 'Closed' is hidden so
@@ -58,6 +61,7 @@ export function buildWhere(filters: Omit<TicketListOptions, 'page' | 'pageSize'>
   if (filters.source) where.source = filters.source;
   if (filters.labelId) where.labels = { some: { labelId: filters.labelId } };
   if (filters.teamId) where.teamId = filters.teamId;
+  if (filters.projectId) where.projectId = filters.projectId;
   if (filters.customFieldEquals && Object.keys(filters.customFieldEquals).length) {
     // One JSONB path-equality per field; AND so multiple filters all apply.
     where.AND = Object.entries(filters.customFieldEquals).map(([key, value]) => ({
@@ -147,6 +151,7 @@ export interface CreateTicketInput {
   assignee?: string;
   assigneeId?: number;
   teamId?: number | null;
+  projectId?: number | null;
   /** Partial custom-field value map; validated against CustomFieldDef. */
   customFields?: Record<string, unknown>;
   /** Manual deadline — overrides the SLA resolution target while set. */
@@ -175,6 +180,7 @@ export interface UpdateTicketInput {
   assignee?: string;
   assigneeId?: number | null;
   teamId?: number | null;
+  projectId?: number | null;
   /** Partial custom-field value map; merged into the stored map (null clears a key). */
   customFields?: Record<string, unknown>;
   /** Manual deadline — overrides the SLA resolution target; null falls back to SLA. */
@@ -239,8 +245,13 @@ const SYNC_RELEVANT_UPDATE_FIELDS: ReadonlyArray<keyof UpdateTicketInput> = [
 const HTML_TAG_RE = /<\/?[a-z][\s\S]*>/i;
 
 function sanitizeTicketDescription(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined;
-  return HTML_TAG_RE.test(value) ? sanitizeEmailHtml(value) : value;
+  if (value === undefined || !HTML_TAG_RE.test(value)) return value;
+  // Literal tags in Markdown code spans and fences must survive saving.
+  let html = false;
+  marked.walkTokens(marked.lexer(value), (token) => {
+    if (token.type === 'html') html = true;
+  });
+  return html ? sanitizeEmailHtml(value) : value;
 }
 
 function metricContext(ticket: Pick<
@@ -275,7 +286,7 @@ export async function list(opts: TicketListOptions = {}) {
     orderBy: { createdAt: 'desc' },
     skip: (page - 1) * pageSize,
     take: pageSize,
-    include: { assigneeUser: true, team: true, labels: { include: { label: true } } },
+    include: { assigneeUser: true, team: true, project: { select: { id: true, name: true } }, labels: { include: { label: true } } },
   });
 }
 
@@ -306,6 +317,8 @@ export async function getById(id: number) {
     include: {
       assigneeUser: true,
       team: true,
+      project: { select: { id: true, name: true, archived: true } },
+      contract: { select: { id: true, name: true, expectations: true } },
       company: true,
       contact: true,
       notes: { orderBy: { createdAt: 'desc' } },
@@ -380,7 +393,7 @@ export async function search(q: string, limit = 50) {
   // Re-hydrate full records, preserving rank order.
   const tickets = await prisma.ticket.findMany({
     where: { id: { in: ids } },
-    include: { assigneeUser: true, team: true, labels: { include: { label: true } } },
+    include: { assigneeUser: true, team: true, project: { select: { id: true, name: true } }, labels: { include: { label: true } } },
   });
   const byId = new Map(tickets.map((t) => [t.id, t]));
   return ids.map((id) => byId.get(id)).filter(Boolean);
@@ -417,7 +430,6 @@ export async function create(
   // Score the value that is actually persisted. Previously an omitted priority
   // stored Medium but resolved an SLA as null, making the live deadline and the
   // frozen promise disagree from birth.
-  const sla = await computeSlaFields(effectivePriority, company.id, establishedAt);
   // Externally-sourced tickets keep their provider's number; everything else
   // gets a generated, human-friendly number from the sequence.
   const ticketNumber = input.ticketNumber ?? (await nextTicketNumber());
@@ -442,6 +454,11 @@ export async function create(
       if (locked.length !== 1) throw new RequesterIdentityChangedError();
     }
 
+    const projectId = input.projectId ?? null;
+    const contractId = projectId === null ? null : await inheritProjectContract(tx, projectId);
+    const sla = await computeSlaFields(
+      effectivePriority, company.id, establishedAt, { contractId, tx },
+    );
     const row = await tx.ticket.create({
       data: {
         // Clamp bounded VarChar columns so wild inbound email subjects/Message-IDs
@@ -460,6 +477,8 @@ export async function create(
         assignee: clamp(input.assignee, 100),
         assigneeId: input.assigneeId,
         teamId: input.teamId ?? undefined,
+        projectId,
+        contractId,
         customFields: customFields && Object.keys(customFields).length
           ? customFields as Prisma.InputJsonValue
           : undefined,
@@ -570,6 +589,14 @@ export async function update(
       data.companyName = clamp(resolvedCompany.name, 150);
     }
 
+    const projectChanged = input.projectId !== undefined && input.projectId !== before.projectId;
+    let contractId = before.contractId ?? null;
+    if (projectChanged) {
+      data.projectId = input.projectId;
+      contractId = input.projectId == null ? null : await inheritProjectContract(tx, input.projectId);
+      data.contractId = contractId;
+    }
+
     const priorityChanged = input.priority !== undefined && input.priority !== before.priority;
     const companyCleared = input.companyId === null && before.companyId !== null;
     const companyChanged =
@@ -600,13 +627,14 @@ export async function update(
           resolutionDueAt: Date | null;
         }
       | null = null;
-    if (priorityChanged || companyChanged || reopensTicket) {
+    if (priorityChanged || companyChanged || reopensTicket || projectChanged) {
       const sla = await computeSlaFields(
         input.priority ?? before.priority,
         input.companyId === null
           ? null
           : resolvedCompany?.id ?? before.companyId,
         before.createdAt,
+        { contractId, tx },
       );
       data.slaPolicyId = sla.slaPolicyId;
       data.responseDueAt = sla.responseDueAt;

@@ -53,7 +53,7 @@ const OPS_NAV: NavItem[] = [
   { mode: "reports", label: "Reports", icon: <AssessmentIcon /> },
   { mode: "knowledge", label: "Knowledge Base", icon: <MenuBookIcon /> },
   { mode: "companies", label: "Companies", icon: <BusinessIcon /> },
-  { mode: "network", label: "Network", icon: <HubIcon /> },
+  { mode: "network", label: "Devices", icon: <HubIcon /> },
 ];
 
 export default function DashboardDrawer({ drawerOpen, toggleDrawer, setViewMode, currentView, isAdmin, legacyTableView }: DashboardDrawerProps) {

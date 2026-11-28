@@ -49,6 +49,7 @@ model User {
   mailIdentities  MailIdentity[]
   apiTokens       ApiToken[]
   teamMemberships TeamMember[]
+  projectMemberships ProjectMember[]
   savedViews      SavedView[]
   portalProfile   UserPortalProfile?
 
@@ -214,6 +215,7 @@ model Mailbox {
 // A customer/organization. Tickets and devices carry a denormalized companyName
 // string (for sync + back-compat) AND an optional companyId once linked here.
 model Company {
+  netvizId  String?  @unique @map("netviz_id") @db.VarChar(64)
   id        Int      @id @default(autoincrement())
   name      String   @unique @db.VarChar(200)
   domain    String?  @db.VarChar(150)
@@ -276,6 +278,9 @@ model Ticket {
   // Queue/group routing: the team responsible for the ticket (independent of
   // the individual assignee — a ticket can sit in a team queue unassigned).
   teamId                Int?         @map("team_id")
+  projectId             Int?         @map("project_id")
+  // The contract inherited when the ticket was assigned to its project.
+  contractId            Int?         @map("contract_id")
   // Admin-defined extra fields, keyed by CustomFieldDef.key. Validated against
   // the definitions on write; unknown/archived keys are rejected.
   customFields          Json?        @map("custom_fields")
@@ -356,6 +361,8 @@ model Ticket {
   // silently nulling dimensions behind the reporting spine.
   team               Team?               @relation(fields: [teamId], references: [id], onDelete: Restrict)
   company            Company?            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project            Project?            @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  contract           Contract?           @relation(fields: [contractId], references: [id], onDelete: Restrict)
   contact            Contact?            @relation(fields: [contactId], references: [id], onDelete: SetNull)
   slaPolicy          SlaPolicy?          @relation(fields: [slaPolicyId], references: [id], onDelete: SetNull)
   syncJob            SyncProvider?       @relation(fields: [syncJobId], references: [id], onDelete: SetNull)
@@ -391,6 +398,8 @@ model Ticket {
   @@index([syncJobId])
   @@index([companyId])
   @@index([teamId])
+  @@index([projectId])
+  @@index([contractId])
   @@index([responseDueAt])
   @@index([resolutionDueAt])
   @@index([dueAt])
@@ -533,6 +542,8 @@ model Notification {
 // matched by priority and/or company. Resolution precedence when a ticket is
 // scored: company+priority > company > priority > global default (both null).
 model SlaPolicy {
+  contractId        Int?     @unique @map("contract_id")
+  contract          Contract? @relation(fields: [contractId], references: [id], onDelete: Restrict)
   id                Int      @id @default(autoincrement())
   name              String   @db.VarChar(150)
   priority          String?  @db.VarChar(50)
@@ -837,6 +848,7 @@ model Device {
   companyId         Int?         @map("company_id")
   source            DeviceSource @default(local)
   probeId           Int?         @map("probe_id")
+  netvizOwnsCompany Boolean      @default(false) @map("netviz_owns_company")
   // Legacy primary external reference, retained for compatibility with older
   // installs and callers. New code records every source in DeviceExternalRef;
   // these columns mirror the first/primary source.
@@ -935,7 +947,9 @@ model DeviceLink {
 model Probe {
   id          Int         @id @default(autoincrement())
   name        String      @db.VarChar(150)
-  apiKey      String      @unique @map("api_key") @db.VarChar(100)
+  apiKey      String?     @unique @map("api_key") @db.VarChar(100)
+  netvizId    String?     @unique @map("netviz_id") @db.VarChar(64)
+  site        String?     @db.VarChar(120)
   kind        String      @default("netviz") @db.VarChar(50)
   // companyName stays denormalized (back-compat / probe self-service); companyId
   // links the probe — and by extension its discovered devices — to a Company.
@@ -979,6 +993,48 @@ model TeamMember {
 
   @@id([teamId, userId])
   @@map("team_members")
+}
+
+model Contract {
+  id           Int      @id @default(autoincrement())
+  name         String   @unique @db.VarChar(120)
+  expectations String?  @db.Text
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  projects  Project[]
+  tickets   Ticket[]
+  slaPolicy SlaPolicy?
+
+  @@map("contracts")
+}
+
+model Project {
+  id         Int      @id @default(autoincrement())
+  name       String   @unique @db.VarChar(120)
+  contractId Int?     @map("contract_id")
+  archived   Boolean  @default(false)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  contract Contract? @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  members  ProjectMember[]
+  tickets  Ticket[]
+
+  @@index([contractId])
+  @@map("projects")
+}
+
+model ProjectMember {
+  projectId Int @map("project_id")
+  userId    Int @map("user_id")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
 }
 
 // Admin-defined extra ticket fields (Zammad object attributes, Autotask UDFs).

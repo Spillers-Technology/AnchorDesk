@@ -686,8 +686,7 @@ OIDC_ISSUER_URL=https://authentik.yourdomain.com/application/o/<app-slug>/
 | `backend/src/routes/tickets.ts` | CRUD + full-text search for local tickets |
 | `web-client/src/api/client.ts` | Frontend API client — all fetch calls go here |
 | `web-client/src/auth/` | `AuthContext`, `LoginView`, `AccountMenu` |
-| `backend/src/services/oui/` · `deviceClassify.ts` | Lazy OUI vendor lookup and non-destructive port/vendor device classification |
-| `web-client/src/components/NetworkView.tsx` · `NetworkMap.tsx` | AnchorDesk filtering/linked tickets around the netviz Canvas map |
+| `web-client/src/components/DeviceInventoryView.tsx` | Provider-neutral device inventory, external references, and linked tickets |
 | `web-client/src/components/AdminView.tsx` | Admin console shell: rail/section switcher, `?admin=` routing, toast provider. One panel per section in `components/admin/*Panel.tsx` |
 | `web-client/src/components/admin/kit.tsx` · `nav.tsx` · `AdminRail.tsx` | The console kit (`AdminPage`, `SectionCard`, `SettingRow`, `EmptyState`/`EmptyRow`, `StatusChip`, `PanelLoading`/`PanelError`, `CopyField`, `useAdminToast`, `hideOnPhone`) — build new panels from it, colors from the palette only; section registry (labels, descriptions, search keywords); desktop rail + phone bottom-sheet switcher |
 | `web-client/src/components/admin/OverviewPanel.tsx` | Stat tiles, setup readiness (`buildChecks` over integrations/auth/SLA/mailboxes/probes), activity timeline |

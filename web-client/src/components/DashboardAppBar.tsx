@@ -34,7 +34,7 @@ const DashboardAppBar: React.FC<DashboardAppBarProps> = ({
       case "admin":
         return "Admin";
       case "network":
-        return "Network";
+        return "Devices";
       case "companies":
         return "Companies";
       case "myday":

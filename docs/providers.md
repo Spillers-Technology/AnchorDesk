@@ -237,3 +237,24 @@ For an RMM that supports live data or scripts, also register an `RmmAdapter` in
 `GET /devices/:id/live?provider=<key>` and script-run requests may select a
 provider; resolve the external id from that device's reference rather than
 assuming its primary source.
+
+### NetViz inventory
+
+Register each scanner and choose its site and default company in NetViz. A device
+can inherit that company or have its own assignment. Use a dedicated inventory
+key configured as `NETVIZ_INVENTORY_KEY` on both servers and point AnchorDesk's
+`NETVIZ_URL` at the NetViz origin. AnchorDesk pulls every minute. **Admin →
+Probes** shows the result and can run a sync immediately.
+
+AnchorDesk links NetViz company IDs to existing company records by an unambiguous
+name match on first sync and creates a company when needed. The stable mapping
+keeps ticket and contact records attached to their local company. Once NetViz
+sets a device's company, NetViz owns changes to that assignment. Device records
+retain their ticket links, external references, and RMM action providers.
+
+Previously enrolled probes can continue direct reporting while you enroll each
+one in NetViz and switch its destination and key. Check its last report and
+its topology in NetViz, then verify its device and ticket links in AnchorDesk.
+A device with a known MAC can match the existing record. Private IPs without
+a MAC are scoped to the new probe. Review legacy links for those devices before
+retiring the old feed.

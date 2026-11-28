@@ -36,7 +36,7 @@ const AdminView = lazy(() => import("./components/AdminView"));
 // Reporting visuals and TIME calendar stay out of the ticketing shell chunk.
 const ReportsView = lazy(() => import("./components/ReportsView"));
 const MyDayView = lazy(() => import("./components/MyDayView"));
-import NetworkView from "./components/NetworkView";
+import DeviceInventoryView from "./components/DeviceInventoryView";
 import CompaniesView from "./components/CompaniesView";
 import KnowledgeBaseView from "./components/KnowledgeBaseView";
 import TicketDialog from "./components/TicketDialog";
@@ -81,6 +81,7 @@ function mapDbTicket(t: Record<string, unknown>): Ticket & { localId: number } {
     status: String(t.status ?? "New"),
     priority: String(t.priority ?? ""),
     assignee: String(t.assignee ?? ""),
+    project: t.project as Ticket["project"],
     teamId: t.teamId == null ? null : Number(t.teamId),
     team: (t.team as Ticket["team"]) ?? null,
     customFields: (t.customFields as Record<string, unknown>) ?? {},
@@ -136,6 +137,7 @@ export interface TicketFilterCriteria {
   company?: string;
   labelId?: number;
   teamId?: number;
+  projectId?: number;
   customFields?: Record<string, string | number | boolean>;
   /** POSIX regex matched server-side across ticket text. */
   regex?: string;
@@ -157,6 +159,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
   const [filterDialogOpen, setFilterDialogOpen] = useState(false);
+  const [projects, setProjects] = useState<api.Project[]>([]);
   const [filters, setFilters] = useState<TicketFilterCriteria>({});
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
@@ -219,6 +222,7 @@ function App() {
         company: filters.company || undefined,
         labelId: filters.labelId || undefined,
         teamId: filters.teamId || undefined,
+        projectId: filters.projectId,
         customFields: filters.customFields,
         regex: filters.regex || undefined,
         includeClosed: filters.includeClosed || undefined,
@@ -292,6 +296,15 @@ function App() {
       fetchTickets(); // restore the card if the write failed
     }
   };
+
+  useEffect(() => {
+    if (!user || viewMode === "admin") return;
+    let active = true;
+    api.listProjects().then((options) => {
+      if (active) setProjects(options);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [user, viewMode]);
 
   const applyFilters = (criteria: TicketFilterCriteria) => {
     setFilters(criteria);
@@ -609,6 +622,31 @@ function App() {
               }}
             />
 
+            {(projects.length > 0 || filters.projectId !== undefined) && (
+              <TextField
+                select
+                size="small"
+                label="Project"
+                value={filters.projectId ?? "all"}
+                onChange={(event) => {
+                  setSavedViewId("");
+                  applyFilters({ ...filters, projectId: event.target.value === "all" ? undefined : Number(event.target.value) });
+                }}
+                sx={{ minWidth: 140, maxWidth: "100%" }}
+              >
+                <MenuItem value="all">All projects</MenuItem>
+                {filters.projectId !== undefined && !projects.some((p) => p.id === filters.projectId) && (
+                  <MenuItem value={filters.projectId}>Project #{filters.projectId}</MenuItem>
+                )}
+                {projects.map((project) => (
+                  <MenuItem key={project.id} value={project.id}>
+                    {project.name}{project.archived ? " (archived)" : ""}
+                    {!project.archived && project.members.some(({ user: member }) => member.id === user.id) ? " · Member" : ""}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
+
             <Tooltip title="Advanced search">
               <IconButton onClick={() => setFilterDialogOpen(true)}>
                 <Badge badgeContent={activeFilterCount} color="primary">
@@ -656,6 +694,7 @@ function App() {
             <Button
               variant="contained"
               startIcon={<AddIcon />}
+              aria-label="New ticket"
               onClick={() => setCreateDialogOpen(true)}
               sx={{ minWidth: { xs: 0, sm: 64 }, px: { xs: 1.25, sm: 2 }, "& .MuiButton-startIcon": { mr: { xs: 0, sm: 1 } } }}
             >
@@ -677,7 +716,7 @@ function App() {
             <MyDayView onOpenTicket={openTicketById} />
           </Suspense>
         ) : viewMode === "network" ? (
-          <NetworkView initialCompany={networkCompany} />
+          <DeviceInventoryView initialCompany={networkCompany} onOpenTicket={openTicketById} />
         ) : viewMode === "companies" ? (
           <CompaniesView
             onOpenTicket={openTicketById}
@@ -802,6 +841,7 @@ function App() {
       {selectedTicket && (
         <TicketDialog
           ticket={selectedTicket}
+          projects={projects}
           open={ticketDialogOpen}
           onClose={handleTicketDialogClose}
           notes={ticketNotes}
@@ -818,6 +858,8 @@ function App() {
       )}
       <CreateTicketDialog
         open={createDialogOpen}
+        projects={projects}
+        initialProjectId={filters.projectId}
         onClose={() => setCreateDialogOpen(false)}
         onCreated={() => {
           fetchTickets();

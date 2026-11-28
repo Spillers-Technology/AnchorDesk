@@ -7,6 +7,7 @@ import { NAV_IDS, type AdminSection } from "./admin/nav";
 import OverviewPanel from "./admin/OverviewPanel";
 import UsersPanel from "./admin/UsersPanel";
 import AuthSettingsPanel from "./admin/AuthSettingsPanel";
+import ProjectsPanel from "./admin/ProjectsPanel";
 import TeamsPanel from "./admin/TeamsPanel";
 import SlaPanel from "./admin/SlaPanel";
 import LabelsPanel from "./admin/LabelsPanel";
@@ -84,6 +85,7 @@ export default function AdminView({ onOpenTickets, onOpenTicket }: { onOpenTicke
           {section === "mail" && <MailIdentitiesPanel />}
           {section === "labels" && <LabelsPanel />}
           {section === "teams" && <TeamsPanel />}
+          {section === "projects" && <ProjectsPanel />}
           {section === "custom-fields" && <CustomFieldsPanel />}
           {section === "checklists" && <ChecklistTemplatesPanel />}
           {section === "knowledge-base" && <KbArticlesPanel />}
