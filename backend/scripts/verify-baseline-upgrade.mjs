@@ -7,7 +7,8 @@
 // Cases:
 //   fresh      empty database            -> migrate deploy, 0_init recorded
 //   2.8.x      real 2.8 install + rows   -> adopted as 0_init, later migrations applied;
-//                                           every row keeps its values, no 2.8 object altered
+//                                           every existing value survives and the only changed
+//                                           baseline column is the nullable legacy probe key
 //   rerun      the adopted 2.8.x db      -> no-op, still exactly one 0_init row
 //   2.7.2      real 2.7 install + rows   -> refused; rows and schema untouched
 //   tampered   2.8.x + a rogue column    -> refused; rows and schema untouched
@@ -133,6 +134,8 @@ function appliedBaselineRows(db) {
 // whose trigger rejects UPDATE/DELETE — adoption must not need to touch it.
 const SEED = `
   INSERT INTO companies (name, updated_at) VALUES ('Acme Fixture Co', now());
+  INSERT INTO probes (name, api_key, company_id)
+    VALUES ('Legacy fixture probe', 'fixture-probe-key', (SELECT id FROM companies LIMIT 1));
   INSERT INTO tickets (title, company_id, updated_at)
     VALUES ('Baseline fixture: printer offline', (SELECT id FROM companies LIMIT 1), now());
   INSERT INTO notes (ticket_id, content, author, updated_at)
@@ -158,7 +161,7 @@ const DATA_FINGERPRINT = `
 // Adoption records 0_init and then `migrate deploy` applies every later
 // migration, which may add columns. "Rows unchanged" therefore means every
 // row keeps every value it had in the columns that existed before adoption.
-const FINGERPRINT_TABLES = { c: 'companies', t: 'tickets', n: 'notes', e: 'ticket_events', u: 'users' };
+const FINGERPRINT_TABLES = { c: 'companies', p: 'probes', t: 'tickets', n: 'notes', e: 'ticket_events', u: 'users' };
 
 function columnsBefore(db) {
   const out = {};
@@ -181,11 +184,17 @@ function dataFingerprint(db, columns) {
   return psql(db, `SELECT md5(string_agg(t, '|' ORDER BY t)) FROM (${parts.join(' UNION ALL ')}) rows`);
 }
 
-/** Every object line that existed before is still there, unchanged. Later
- *  migrations may add objects; none may alter or drop a 2.8 one silently. */
-function onlyAdded(before, after) {
+// Check the catalog after adoption and all subsequent migrations. The baseline
+// gate in apply-schema still requires the original, unmodified 2.8 schema.
+const legacyProbeKeyColumn = 'col probes.api_key character varying(100) NO ';
+const importedProbeKeyColumn = 'col probes.api_key character varying(100) YES ';
+
+function keptBaselineObjects(before, after) {
   const now = new Set(after.split('\n'));
-  const missing = before.split('\n').filter((line) => !now.has(line));
+  const missing = before.split('\n').filter((line) => {
+    const expected = line === legacyProbeKeyColumn ? importedProbeKeyColumn : line;
+    return !now.has(expected);
+  });
   return { ok: missing.length === 0, detail: missing.slice(0, 3).join(' | ') };
 }
 
@@ -252,8 +261,8 @@ try {
   check('2.8.x: every later migration applied', appliedMigrationCount(DB.current) === MIGRATION_COUNT,
     `${appliedMigrationCount(DB.current)} of ${MIGRATION_COUNT}`);
   check('2.8.x: rows keep every pre-existing value', dataFingerprint(DB.current, cols) === dataBefore);
-  const kept = onlyAdded(schemaBefore, snapshot(DB.current));
-  check('2.8.x: no 2.8 object altered or dropped (later migrations only add)', kept.ok, kept.detail);
+  const kept = keptBaselineObjects(schemaBefore, snapshot(DB.current));
+  check('2.8.x: baseline objects retained with the probe key made nullable', kept.ok, kept.detail);
 
   // rerun
   const schemaAfterAdoption = snapshot(DB.current);
