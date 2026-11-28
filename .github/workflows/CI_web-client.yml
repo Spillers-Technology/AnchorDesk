@@ -102,6 +102,16 @@ jobs:
       - name: Run mobile overflow matrix
         run: node docs/scripts/capture-mobile-media.mjs
 
+      - name: Upload mobile ticket screenshots
+        if: github.event_name == 'pull_request' && success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-ticket-screenshots
+          path: |
+            ${{ env.ANCHORDESK_CAPTURE_OUT }}/mobile-*-ticket.jpg
+            ${{ env.ANCHORDESK_CAPTURE_OUT }}/mobile-*-admin-projects.jpg
+          retention-days: 7
+
       - name: Upload failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
