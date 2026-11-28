@@ -112,6 +112,7 @@ import * as portalRegistrations from "../repositories/portalRegistrationReposito
 import * as kbArticles from "../repositories/kbArticleRepository";
 import * as reports from "../repositories/ticketEventRepository";
 import { buildMcpServer, MCP_SERVER_VERSION } from "./mcp";
+import type { AdminInvoker } from "./mcpAdmin";
 
 type ToolCallResult = {
   content: Array<{ type: string; text?: string }>;
@@ -159,8 +160,8 @@ const mockedPortalRegistrations = {
   reject: portalRegistrations.reject as jest.Mock,
 };
 
-async function connect(role: UserRole = "admin") {
-  const server = buildMcpServer(actor, 7, role);
+async function connect(role: UserRole = "admin", adminInvoke?: AdminInvoker) {
+  const server = buildMcpServer(actor, 7, role, adminInvoke);
   const client = new Client({ name: "anchordesk-mcp-test", version: "1.0.0" });
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
@@ -742,5 +743,53 @@ describe("MCP knowledge-base parity", () => {
     expect(mockedKb.create).not.toHaveBeenCalled();
     expect(mockedKb.update).not.toHaveBeenCalled();
     expect(mockedKb.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("MCP admin configuration tools", () => {
+  it("advertises and routes typed project, contract, SLA, team, label, view, automation, and inventory operations", async () => {
+    const invoke = jest.fn(async () => ({ statusCode: 204, body: "" }));
+    const client = await connect("admin", invoke);
+    const { tools } = await client.listTools();
+    const names = tools.map((tool) => tool.name);
+    const cases = [
+      ["create_project", { name: "Operations" }, "POST", "/projects", { name: "Operations" }],
+      ["update_contract", { id: 4, name: "Pilot", expectations: null, sla: null }, "PUT", "/contracts/4", { name: "Pilot", expectations: null, sla: null }],
+      ["list_sla_policies", {}, "GET", "/sla/policies", undefined],
+      ["add_team_member", { teamId: 2, userId: 7 }, "POST", "/teams/2/members", { userId: 7 }],
+      ["delete_label", { id: 2 }, "DELETE", "/labels/2", undefined],
+      ["create_saved_view", { name: "Intake", filters: { status: "New" }, shared: true }, "POST", "/views", { name: "Intake", filters: { status: "New" }, shared: true }],
+      ["preview_automation", { conditions: [{ field: "title", op: "contains", value: "HomeLab" }] }, "POST", "/automations/preview", { conditions: [{ field: "title", op: "contains", value: "HomeLab" }] }],
+      ["get_netviz_sync_status", {}, "GET", "/netviz/status", undefined],
+    ] as const;
+    for (const [tool, args, verb, url, body] of cases) {
+      expect(names).toContain(tool);
+      expect(JSON.parse(resultText(await call(client, tool, args)))).toEqual({ ok: true });
+      expect(invoke).toHaveBeenLastCalledWith(verb, url, body);
+    }
+  });
+
+  it.each(["technician", "readonly"] as const)("denies admin read and write tools to a %s before invoking a route", async (role) => {
+    const invoke = jest.fn(async () => ({ statusCode: 200, body: "{}" }));
+    const client = await connect(role, invoke);
+    for (const [tool, args] of [["list_contracts", {}], ["create_team", { name: "Support" }]] as const) {
+      const denied = await call(client, tool, args);
+      expect(denied.isError).toBe(true);
+      expect(resultText(denied)).toMatch(/requires role: admin/i);
+    }
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("reports route validation errors and hides server error details", async () => {
+    const invoke = jest.fn()
+      .mockResolvedValueOnce({ statusCode: 409, body: '{"error":"A team with that name already exists"}' })
+      .mockResolvedValueOnce({ statusCode: 500, body: '{"message":"internal diagnostic"}' });
+    const client = await connect("admin", invoke);
+    const duplicate = await call(client, "create_team", { name: "Support" });
+    expect(duplicate.isError).toBe(true);
+    expect(resultText(duplicate)).toMatch(/already exists/);
+    const failed = await call(client, "create_team", { name: "Support" });
+    expect(failed.isError).toBe(true);
+    expect(resultText(failed)).toBe("AnchorDesk admin request failed");
   });
 });

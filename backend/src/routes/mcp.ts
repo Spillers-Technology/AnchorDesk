@@ -28,6 +28,8 @@ import { buildMcpProtectedResourceMetadata } from '../services/auth/mcpOAuth';
 import { registerKbTools } from './mcpKb';
 import { registerReportTools } from './mcpReports';
 import { registerPortalTools } from './mcpPortal';
+import { registerAdminTools, type AdminInvoker } from './mcpAdmin';
+import { McpAdminRequest } from '../services/auth/mcpAdminRequest';
 
 const MAX_TEMPLATE_ITEMS = 100;
 const MAX_DUE_OFFSET_MINUTES = 60 * 24 * 365;
@@ -134,11 +136,12 @@ const checklistTemplateItems = z.array(z.object({
  * with the `mcp` channel — so MCP actions are attributed to the real person who
  * issued the personal access token, not a shared placeholder.
  */
-export function buildMcpServer(actor: string, userId: number, role: UserRole): McpServer {
+export function buildMcpServer(actor: string, userId: number, role: UserRole, adminInvoke?: AdminInvoker): McpServer {
   const server = new McpServer({ name: 'anchordesk', version: MCP_SERVER_VERSION });
   registerKbTools(server, actor, role);
   registerReportTools(server, userId, role);
   registerPortalTools(server, actor, role);
+  if (adminInvoke) registerAdminTools(server, role, adminInvoke);
 
   server.tool(
     'list_tickets',
@@ -811,7 +814,11 @@ export async function mcpRoutes(app: FastifyInstance) {
     reply.raw.on('close', () => transports.delete(transport.sessionId));
 
     const actor = actorFor(req.user.username, 'mcp');
-    const mcpServer = buildMcpServer(actor, req.user.id, req.user.role);
+    const { authorization, cookie } = req.headers;
+    const headers = { ...(authorization ? { authorization } : {}), ...(cookie ? { cookie } : {}) };
+    const mcpServer = buildMcpServer(actor, req.user.id, req.user.role, (method, url, payload) =>
+      app.inject({ method, url, headers, payload, Request: McpAdminRequest }),
+    );
     await mcpServer.connect(transport);
   });
 
