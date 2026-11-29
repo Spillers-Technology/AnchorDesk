@@ -55,6 +55,7 @@ export interface PortalTicket {
   closedAt: string | null;
   notes: PortalNote[];
   attachments: PortalAttachment[];
+  myFeedback?: { rating: string; comment: string | null } | null;
 }
 
 export interface PortalTicketPage {

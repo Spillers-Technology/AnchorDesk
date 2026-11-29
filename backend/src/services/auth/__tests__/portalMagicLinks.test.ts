@@ -99,6 +99,23 @@ describe('portal magic-link issue/redeem', () => {
     );
   });
 
+  it('sends the ticket title and a one-time link directly to the owned request', async () => {
+    repo.createMagicLink.mockResolvedValue({
+      id: 4, ticket: { id: 42, ticketNumber: '10246', title: 'Phone will not turn on' },
+    });
+    await requestMagicLink('rita@example.com', { invitationContactId: 22 });
+    const sent = transport.send.mock.calls[0][0];
+    expect(sent.subject).toBe('Support request #10246 · Phone will not turn on');
+    expect(sent.text).toContain('/portal/tickets/42#token=adp_');
+    expect(sent.html).toContain('Open my ticket');
+    expect(sent.html).toContain('/portal/tickets/42#token=adp_');
+  });
+
+  it('does not send an invitation after its contact email changes owners', async () => {
+    await requestMagicLink('rita@example.com', { invitationContactId: 99 });
+    expect(transport.send).not.toHaveBeenCalled();
+  });
+
   it('does not mail a link when the locked Contact no longer matches the lookup', async () => {
     repo.createMagicLink.mockResolvedValue(null);
 

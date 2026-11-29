@@ -71,7 +71,7 @@ describe('portal grant routes', () => {
       );
       // Fire-and-forget: wait a tick for the setImmediate dispatch.
       await new Promise((r) => setImmediate(r));
-      expect(mockedRequestMagicLink).toHaveBeenCalledWith('rita@example.com');
+      expect(mockedRequestMagicLink).toHaveBeenCalledWith('rita@example.com', { invitationContactId: 7 });
     } finally {
       await app.close();
     }

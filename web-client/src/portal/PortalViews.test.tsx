@@ -93,6 +93,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("portal views", () => {
+  it("requests a sign-in email for the ticket that the customer opened", async () => {
+    renderAt(<PortalLoginView />, "/tickets/:ticketId", "/tickets/42");
+    fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: "rita@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /Email me a sign-in link/i }));
+    await waitFor(() => expect(mockedApi.requestMagicLink).toHaveBeenCalledWith("rita@example.com", 42));
+  });
+
   it("keeps magic-link request messaging neutral to contact existence", async () => {
     mockedApi.requestMagicLink.mockResolvedValue({
       ok: true,
@@ -286,7 +293,7 @@ describe("portal views", () => {
     await screen.findByText("How did we do?");
     fireEvent.click(screen.getByRole("button", { name: "Positive rating" }));
     fireEvent.change(screen.getByLabelText("Tell us more (optional)"), { target: { value: " Great " } });
-    fireEvent.click(screen.getByRole("button", { name: "Send feedback" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send feedback only" }));
     await waitFor(() => expect(mockedApi.submitPortalFeedback).toHaveBeenCalledWith(42, {
       rating: "positive",
       comment: "Great",
@@ -294,7 +301,39 @@ describe("portal views", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Mark as solved" }));
     await waitFor(() => expect(mockedApi.solvePortalTicket).toHaveBeenCalledWith(42));
-    expect(await screen.findByText("This request has been marked as solved.")).toBeTruthy();
+    expect(await screen.findByText(/Ticket marked as solved. Your positive feedback was received/i)).toBeTruthy();
+  });
+
+  it("keeps a rejected review in the form and lets the customer send and solve together", async () => {
+    mockedApi.getPortalTicket.mockResolvedValue(baseTicket);
+    mockedApi.solvePortalTicket.mockRejectedValueOnce(new portalApi.PortalApiError(403, "Forbidden"));
+    mockedApi.solvePortalTicket.mockResolvedValueOnce({
+      id: 42, status: "Resolved", updatedAt: "2026-11-29T18:00:00Z",
+    });
+    renderAt(<PortalTicketDetailView />, "/tickets/:ticketId", "/tickets/42");
+    fireEvent.click(await screen.findByRole("button", { name: "Positive rating" }));
+    const comment = screen.getByLabelText("Tell us more (optional)");
+    fireEvent.change(comment, { target: { value: "badass" } });
+    const send = screen.getByRole("button", { name: "Send feedback and mark as solved" });
+    fireEvent.click(send);
+    await screen.findByText(/could not be marked as solved/i);
+    expect((comment as HTMLInputElement).value).toBe("badass");
+    expect(refreshAuth).not.toHaveBeenCalled();
+    fireEvent.click(send);
+    await screen.findByText(/Your positive feedback was received/i);
+    expect(screen.getByText("badass")).toBeTruthy();
+    expect(mockedApi.solvePortalTicket).toHaveBeenCalledWith(42, { rating: "positive", comment: "badass" });
+    expect(mockedApi.submitPortalFeedback).not.toHaveBeenCalled();
+  });
+
+  it("shows the saved receipt when the customer returns", async () => {
+    mockedApi.getPortalTicket.mockResolvedValue({
+      ...baseTicket, status: "Resolved", myFeedback: { rating: "positive", comment: "badass" },
+    });
+    renderAt(<PortalTicketDetailView />, "/tickets/:ticketId", "/tickets/42");
+    expect(await screen.findByText(/Your positive feedback was received/i)).toBeTruthy();
+    expect(screen.getByText("badass")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send feedback" })).toBeNull();
   });
 
   it("prompts for optional feedback before solving when configured, without making it required", async () => {

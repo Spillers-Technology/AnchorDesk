@@ -142,9 +142,12 @@ export async function portalAuthRoutes(server: FastifyInstance) {
     requestLinkThrottle,
     async (req: FastifyRequest, reply: FastifyReply) => {
       if (!requireJson(req, reply)) return;
-      const email = (req.body as { email?: unknown } | null)?.email;
+      const { email, ticketId } = (req.body ?? {}) as { email?: unknown; ticketId?: unknown };
       setImmediate(() => {
-        void requestMagicLink(email).catch(() => {
+        const validTicketId = typeof ticketId === 'number' && Number.isInteger(ticketId)
+          && ticketId > 0 && ticketId <= 2_147_483_647;
+        const dispatch = validTicketId ? requestMagicLink(email, { ticketId }) : requestMagicLink(email);
+        void dispatch.catch(() => {
           server.log.warn('Portal magic-link dispatch failed');
         });
       });

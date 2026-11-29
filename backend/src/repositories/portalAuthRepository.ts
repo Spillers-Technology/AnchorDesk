@@ -5,6 +5,7 @@ import {
   findContactsByNormalizedEmail,
   lockPortalIdentityWrites,
   normalizeContactIdentityEmail,
+  requesterTicketWhere,
 } from './portalIdentityRepository';
 
 export interface MagicLinkCandidate {
@@ -61,7 +62,9 @@ export async function createMagicLink(input: {
   selectorHash: string;
   verifierHash: string;
   expiresAt: Date;
-}): Promise<{ id: number } | null> {
+  invitationContactId?: number;
+  ticketId?: number;
+}) {
   return prisma.$transaction(async (tx) => {
     await lockPortalIdentityWrites(tx);
     // Re-run exact-one resolution while every Contact identity write is
@@ -105,7 +108,21 @@ export async function createMagicLink(input: {
       },
       tx,
     );
-    return { id: row.id };
+    if (input.ticketId === undefined && input.invitationContactId !== contact.id) return { id: row.id };
+    const ticket = await tx.ticket.findFirst({
+      where: {
+        AND: [
+          requesterTicketWhere({
+            contactId: contact.id, companyId: contact.companyId, email: contact.email,
+          }, input.ticketId),
+          ...(input.ticketId === undefined ? [{ status: { notIn: ['Resolved', 'Closed'] } }] : []),
+          { contact: { is: { portalGrants: { some: { revokedAt: null } } } } },
+        ],
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, title: true, ticketNumber: true },
+    });
+    return { id: row.id, ticket };
   });
 }
 

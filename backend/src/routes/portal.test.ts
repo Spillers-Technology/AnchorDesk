@@ -282,6 +282,25 @@ describe('portal requester route boundary', () => {
     }
   });
 
+  it('validates and passes a combined review to the single requester solve mutation', async () => {
+    mockedPortal.solveTicket.mockResolvedValue({ id: 42, status: 'Resolved' } as never);
+    const app = await appWithPrincipal();
+    try {
+      const url = '/portal/tickets/42/solve';
+      const bad = await app.inject({ method: 'POST', url, payload: { rating: 'invalid' } });
+      expect(bad.statusCode).toBe(400);
+      expect(mockedPortal.solveTicket).not.toHaveBeenCalled();
+      const result = await app.inject({ method: 'POST', url, payload: { rating: 'positive', comment: ' badass ' } });
+      expect(result.statusCode).toBe(200);
+      expect(mockedPortal.solveTicket).toHaveBeenCalledWith(
+        requester, 42, 'requester:9 (portal)', { rating: 'positive', comment: 'badass' },
+      );
+      expect(mockedPortal.submitFeedback).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+
   it('uses the portal repository self-solve path and returns the resolved ticket state', async () => {
     mockedPortal.solveTicket.mockResolvedValue({
       id: 42,
@@ -296,6 +315,7 @@ describe('portal requester route boundary', () => {
         requester,
         42,
         'requester:9 (portal)',
+        undefined,
       );
       expect(response.json()).toEqual({
         id: 42,

@@ -13,6 +13,9 @@ import { resolveMergeTarget } from '../services/merge/mergeService';
 import { publish } from '../services/realtime/eventBus';
 import * as twoWaySync from '../services/twoWaySync';
 
+import { requesterTicketWhere } from './portalIdentityRepository';
+export { requesterTicketWhere } from './portalIdentityRepository';
+
 export interface PortalListOptions {
   page?: number;
   pageSize?: number;
@@ -24,34 +27,6 @@ export interface PortalAttachmentCreateInput {
   size: number;
   storageBackend: string;
   storageKey: string;
-}
-
-/**
- * A merge target can contain notes/files moved from another requester, including
- * a different company after an acknowledged cross-company merge. Until portal
- * audience membership is represented on the merge ledger, hide both tombstones
- * and every target with a live ledger.
- */
-export function requesterTicketWhere(
-  principal: Pick<RequesterPrincipal, 'contactId' | 'companyId' | 'email'>,
-  id?: number,
-): Prisma.TicketWhereInput {
-  return {
-    ...(id === undefined ? {} : { id }),
-    contactId: principal.contactId,
-    companyId: principal.companyId,
-    contact: {
-      is: {
-        id: principal.contactId,
-        companyId: principal.companyId,
-        email: { equals: principal.email, mode: 'insensitive' },
-      },
-    },
-    status: { not: 'Deleted' },
-    portalAccessRevokedAt: null,
-    mergedIntoId: null,
-    mergesAsTarget: { none: { unmergedAt: null } },
-  };
 }
 
 export interface PortalTicketScope {
@@ -226,6 +201,12 @@ export async function getTicket(principal: RequesterPrincipal, ticketId: number)
     where: resolveTicketWhere(principal, scope, ticketId),
     select: {
       ...portalTicketFields,
+      feedback: {
+        where: { contactId: principal.contactId },
+        orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
+        take: 1,
+        select: { rating: true, comment: true },
+      },
       notes: {
         where: visibleNoteWhere,
         orderBy: { createdAt: 'asc' },
@@ -472,6 +453,7 @@ export async function solveTicket(
   principal: RequesterPrincipal,
   ticketId: number,
   actor: string,
+  feedbackInput?: { rating: string; comment?: string },
 ) {
   const targetId = await resolveMergeTarget(ticketId);
   const scope = await resolvePortalTicketScope(principal);
@@ -482,6 +464,22 @@ export async function solveTicket(
     scope,
     async (transaction) => {
       const before = await transaction.ticket.findUniqueOrThrow({ where: { id: targetId } });
+      if (before.status === 'Closed' || before.status === 'Resolved') {
+        if (feedbackInput) {
+          const previous = await transaction.ticketFeedback.findFirst({
+            where: { ticketId: targetId, contactId: principal.contactId },
+            orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
+            select: { rating: true, comment: true },
+          });
+          if (previous?.rating !== feedbackInput.rating || previous.comment !== (feedbackInput.comment ?? null)) {
+            throw Object.assign(new Error('This ticket was already solved. Refresh to send feedback separately.'), { statusCode: 409 });
+          }
+        }
+        return { ticket: before, changed: false as const };
+      }
+      const feedback = feedbackInput ? await ticketFeedbackRepository.create(
+        { ...feedbackInput, contactId: principal.contactId, ticketId: targetId }, actor, transaction,
+      ) : null;
       const data: Prisma.TicketUncheckedUpdateInput = {
         status: TICKET_STATUSES[4],
       };
@@ -501,10 +499,12 @@ export async function solveTicket(
         oldValue: before as unknown as Record<string, unknown>,
         newValue: ticket as unknown as Record<string, unknown>,
       }, transaction);
-      return { ticket, before, auditId: auditRow?.id.toString() };
+      return { ticket, before, feedback, changed: true as const, auditId: auditRow?.id.toString() };
     },
   );
   if (!result) return null;
+  if (!result.changed) return result.ticket;
+  if (result.feedback) publish({ type: 'feedback.submitted', ticketId: targetId, feedback: result.feedback, actor });
 
   publish({
     type: 'ticket.updated',

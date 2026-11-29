@@ -80,11 +80,19 @@ describe('portal session auth boundary', () => {
       channel: request.authChannel,
       hasStaffUser: Boolean(request.user),
     }));
+    app.post('/portal/tickets/:id/feedback', async (request) => ({ kind: request.principal.kind }));
+    app.post('/portal/tickets/:id/solve', async (request) => ({ kind: request.principal.kind }));
     await app.ready();
   });
 
   afterEach(async () => {
     await app.close();
+  });
+
+  it.each(['feedback', 'solve'])('admits the signed-in customer to ticket %s', async (action) => {
+    const response = await app.inject({ method: 'POST', url: '/portal/tickets/42/' + action });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ kind: 'requester' });
   });
 
   it('rejects a portal session before a staff route handler runs', async () => {

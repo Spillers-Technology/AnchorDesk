@@ -77,7 +77,10 @@ export function normalizePortalEmail(value: unknown): string | null {
  * invokes it after responding so contact lookup, database writes, and SMTP
  * latency cannot become an HTTP email-enumeration oracle.
  */
-export async function requestMagicLink(emailInput: unknown): Promise<void> {
+export async function requestMagicLink(
+  emailInput: unknown,
+  context?: { invitationContactId: number } | { ticketId: number },
+): Promise<void> {
   const email = normalizePortalEmail(emailInput);
   if (!email) return;
   if (!(await mailTransport.isConfigured())) return;
@@ -85,11 +88,13 @@ export async function requestMagicLink(emailInput: unknown): Promise<void> {
   const requester =
     await portalAuthRepository.findUniqueRequesterByEmail(email);
   if (!requester) return;
+  if (context && 'invitationContactId' in context && context.invitationContactId !== requester.contactId) return;
 
   const token = generateMagicToken();
   const created = await portalAuthRepository.createMagicLink({
     contactId: requester.contactId,
     expectedCompanyId: requester.companyId,
+    ...context,
     expectedEmail: email,
     selectorHash: token.selectorHash,
     verifierHash: token.verifierHash,
@@ -97,7 +102,24 @@ export async function requestMagicLink(emailInput: unknown): Promise<void> {
   });
   if (!created) return;
 
-  const link = `${config.appBaseUrl}/portal/login#token=${encodeURIComponent(token.raw)}`;
+  const ticket = created.ticket;
+  const path = ticket ? '/portal/tickets/' + ticket.id : '/portal/login';
+  const link = `${config.appBaseUrl}${path}#token=${encodeURIComponent(token.raw)}`;
+  if (ticket) {
+    const title = ticket.title.replace(/[\r\n]+/g, ' ').trim();
+    const subject = 'Support request' + (ticket.ticketNumber ? ' #' + ticket.ticketNumber : '') + ' · ' + title;
+    const expiry = 'This sign-in link expires in 15 minutes and can be used once.';
+    const href = link.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    await mailTransport.send({
+      to: requester.email,
+      subject,
+      text: subject + '\n\nOpen my ticket to read updates or reply:\n' + link + '\n\n' + expiry,
+      html: '<p>Your support request is ready. Open it to read updates or reply.</p>'
+        + '<p><a href="' + href + '" style="background:#165b88;color:white;padding:10px 16px">Open my ticket</a></p>'
+        + '<p>' + expiry + '</p>',
+    });
+    return;
+  }
   await mailTransport.send({
     to: requester.email,
     subject: 'Sign in to AnchorDesk',

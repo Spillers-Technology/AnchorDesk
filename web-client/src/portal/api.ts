@@ -42,10 +42,10 @@ export function isPortalAuthError(error: unknown): boolean {
   return error instanceof PortalApiError && (error.status === 401 || error.status === 403);
 }
 
-export function requestMagicLink(email: string) {
+export function requestMagicLink(email: string, ticketId?: number) {
   return portalRequest<{ ok: true; message: string }>("/portal/auth/magic-link", {
     method: "POST",
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ email, ticketId }),
   });
 }
 
@@ -107,10 +107,10 @@ export function submitPortalFeedback(
   );
 }
 
-export function solvePortalTicket(ticketId: number) {
+export function solvePortalTicket(ticketId: number, feedback?: { rating: string; comment?: string }) {
   return portalRequest<{ id: number; status: string; updatedAt: string }>(
     `/portal/tickets/${ticketId}/solve`,
-    { method: "POST" },
+    { method: "POST", body: feedback ? JSON.stringify(feedback) : undefined },
   );
 }
 
