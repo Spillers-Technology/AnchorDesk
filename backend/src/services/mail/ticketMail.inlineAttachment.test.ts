@@ -80,6 +80,7 @@ describe('ticketMail inline image ownership', () => {
         contentType: 'image/png',
         storageBackend: 'local',
         storageKey: 'owned-key',
+        size: 11,
       },
     ]);
     readBytes.mockResolvedValue(Buffer.from('owned bytes'));

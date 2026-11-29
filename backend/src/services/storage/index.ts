@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import { AttachmentStorage } from './AttachmentStorage';
 import { LocalDiskStorage } from './LocalDiskStorage';
 import { S3Storage } from './S3Storage';
-import { getStorage } from '../settingsService';
+import { getStorage, type StorageConfig } from '../settingsService';
 
 export type { AttachmentStorage } from './AttachmentStorage';
 
@@ -13,8 +13,7 @@ export type { AttachmentStorage } from './AttachmentStorage';
  * downloads/deletes pass the backend recorded on the row, so objects written
  * before an admin switched stores are still served by their original backend.
  */
-async function storageFor(backend: 'local' | 's3'): Promise<AttachmentStorage> {
-  const cfg = await getStorage();
+export function storageFromConfig(backend: string, cfg: StorageConfig): AttachmentStorage {
   if (backend === 's3') return new S3Storage(cfg);
   return new LocalDiskStorage(cfg.localDir);
 }
@@ -22,12 +21,12 @@ async function storageFor(backend: 'local' | 's3'): Promise<AttachmentStorage> {
 /** The backend new uploads are written to (the admin-selected default). */
 export async function currentStorage(): Promise<AttachmentStorage> {
   const cfg = await getStorage();
-  return storageFor(cfg.backend);
+  return storageFromConfig(cfg.backend, cfg);
 }
 
 /** The backend that holds an already-stored object. */
-export function storageForBackend(backend: string): Promise<AttachmentStorage> {
-  return storageFor(backend === 's3' ? 's3' : 'local');
+export async function storageForBackend(backend: string): Promise<AttachmentStorage> {
+  return storageFromConfig(backend, await getStorage());
 }
 
 /** Read a stored object fully into a Buffer (used for re-attaching to email). */

@@ -3,6 +3,11 @@ import {
   S3Client,
   PutObjectCommand,
   GetObjectCommand,
+  CreateMultipartUploadCommand,
+  UploadPartCommand,
+  CompleteMultipartUploadCommand,
+  AbortMultipartUploadCommand,
+  HeadObjectCommand,
   DeleteObjectCommand,
 } from '@aws-sdk/client-s3';
 import { AttachmentStorage } from './AttachmentStorage';
@@ -37,6 +42,47 @@ export class S3Storage implements AttachmentStorage {
     await this.client.send(
       new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: contentType }),
     );
+  }
+
+  async beginUpload(key: string, contentType: string) {
+    const result = await this.client.send(new CreateMultipartUploadCommand({
+      Bucket: this.bucket, Key: key, ContentType: contentType,
+    }));
+    if (!result.UploadId) throw new Error('Object store did not start the upload');
+    return result.UploadId;
+  }
+
+  async writePart(key: string, uploadId: string, part: number, _offset: number, bytes: Buffer) {
+    const result = await this.client.send(new UploadPartCommand({
+      Bucket: this.bucket, Key: key, UploadId: uploadId, PartNumber: part, Body: bytes,
+    }));
+    if (!result.ETag) throw new Error('Object store did not acknowledge the part');
+    return result.ETag;
+  }
+
+  async finishUpload(key: string, uploadId: string, parts: string[], size: number) {
+    try {
+      await this.client.send(new CompleteMultipartUploadCommand({
+        Bucket: this.bucket, Key: key, UploadId: uploadId,
+        MultipartUpload: { Parts: parts.map((ETag, index) => ({ PartNumber: index + 1, ETag })) },
+      }));
+    } catch (error) {
+      // Completing S3 and committing the database are separate operations. A
+      // retry may find that S3 already finalized this unique session key.
+      if (!(error instanceof Error) || error.name !== 'NoSuchUpload') throw error;
+      const obj = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      if (obj.ContentLength !== size) throw error;
+    }
+  }
+
+  async abortUpload(key: string, uploadId: string) {
+    try {
+      await this.client.send(new AbortMultipartUploadCommand({ Bucket: this.bucket, Key: key, UploadId: uploadId }));
+    } catch (error) {
+      if (!(error instanceof Error) || error.name !== 'NoSuchUpload') throw error;
+    }
+    // Covers termination between S3 completion and the attachment row commit.
+    await this.delete(key);
   }
 
   async get(key: string): Promise<Readable> {

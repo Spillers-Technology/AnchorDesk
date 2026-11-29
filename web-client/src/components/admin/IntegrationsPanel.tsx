@@ -78,6 +78,7 @@ export default function IntegrationsPanel({ onNavigate }: { onNavigate: (s: Admi
         summary={s3 ? `S3 · ${data.storage.s3Bucket ?? "no bucket"}${data.storage.s3Endpoint ? ` @ ${data.storage.s3Endpoint}` : ""}` : `Local disk${data.storage.localDir ? ` · ${data.storage.localDir}` : ""}`}
         fields={[
           { k: "backend", label: "Backend", value: data.storage.backend ?? "local", type: "select", options: ["local", "s3"], wide: true },
+          { k: "maxAttachmentMiB", label: "Maximum ticket file size (MiB, 1–2048)", value: data.storage.maxAttachmentMiB ?? 25, type: "number", wide: true },
           { k: "localDir", label: "Local directory (local backend)", value: data.storage.localDir, wide: true },
           { k: "s3Bucket", label: "S3 bucket", value: data.storage.s3Bucket },
           { k: "s3Region", label: "S3 region", value: data.storage.s3Region },

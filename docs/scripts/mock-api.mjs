@@ -1939,6 +1939,9 @@ export async function handleApi(route) {
       updatedAt: new Date().toISOString(),
     });
   }
+  if (method === "GET" && ["/portal/attachment-upload-policy", "/attachment-upload-policy"].includes(apiPath)) {
+    return json(route, { maxFileBytes: 25 * 1048576, partBytes: 8 * 1048576 });
+  }
   portalMatch = apiPath.match(/^\/portal\/tickets\/(\d+)\/attachments$/);
   if (method === "POST" && portalMatch) {
     return json(

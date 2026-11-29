@@ -1884,19 +1884,24 @@ function AttachmentsCard({
   attachments: api.Attachment[];
   onChange: () => void;
 }) {
+  const [progress, setProgress] = useState("");
+  const [uploadError, setUploadError] = useState("");
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
 
   const upload = async (files: FileList | File[]) => {
     const list = Array.from(files);
-    if (!list.length) return;
+    if (!list.length || busy) return;
+    setUploadError("");
+    setProgress("");
     setBusy(true);
     try {
-      await api.uploadAttachments(ticketId, list);
+      await api.uploadAttachments(ticketId, list, setProgress);
       onChange();
     } catch (err) {
-      console.error("upload failed", err);
+      setUploadError(err instanceof Error ? err.message : "Upload failed.");
+      onChange();
     } finally {
       setBusy(false);
     }
@@ -1915,6 +1920,7 @@ function AttachmentsCard({
         }}>
           Attachments {attachments.length > 0 && `(${attachments.length})`}
         </Typography>
+        {uploadError && <Alert severity="error">{uploadError}</Alert>}
         <Stack spacing={1} sx={{ mb: 1.5 }}>
           {attachments.map((a) => (
             <Stack key={a.id} direction="row" spacing={1} sx={{
@@ -1954,7 +1960,7 @@ function AttachmentsCard({
           <Typography variant="caption" sx={{
             color: "text.secondary"
           }}>
-            {busy ? "Uploading…" : "Drop files here or click to upload"}
+            {busy ? (progress || "Uploading…") : "Drop files here or click to upload"}
           </Typography>
           <input ref={inputRef} type="file" multiple hidden
             onChange={(e) => { if (e.target.files) upload(e.target.files); e.target.value = ""; }} />

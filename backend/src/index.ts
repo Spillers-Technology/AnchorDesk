@@ -5,6 +5,8 @@ import rateLimit from '@fastify/rate-limit';
 import multipart from '@fastify/multipart';
 import websocket from '@fastify/websocket';
 import { ticketRoutes } from './routes/tickets';
+import { attachmentUploadRoutes } from './routes/attachmentUploads';
+import { pruneExpiredUploads } from './services/attachmentUploads';
 import { attachmentRoutes } from './routes/attachments';
 import { notificationRoutes } from './routes/notifications';
 import { slaRoutes } from './routes/sla';
@@ -137,6 +139,8 @@ async function start() {
   server.register(ticketRoutes);
   // Ticket attachments (upload/download/delete; local-disk or S3 storage)
   server.register(attachmentRoutes);
+  server.register(attachmentUploadRoutes, { portal: false });
+  server.register(attachmentUploadRoutes, { portal: true, prefix: '/portal' });
   // Per-user notifications (bell badge + center)
   server.register(notificationRoutes);
   // SLA policies (admin CRUD) — drives ticket response/resolution deadlines
@@ -246,6 +250,7 @@ async function start() {
 
   // Sweep expired sessions + spent OAuth auth codes hourly.
   setInterval(() => {
+    pruneExpiredUploads().catch((err) => server.log.warn({ err }, 'Attachment upload cleanup failed'));
     pruneExpiredSessions().catch((err) => server.log.warn({ err }, 'Session prune failed'));
     pruneExpiredCodes().catch((err) => server.log.warn({ err }, 'OAuth code prune failed'));
     pruneExpiredMagicLinks().catch((err) =>

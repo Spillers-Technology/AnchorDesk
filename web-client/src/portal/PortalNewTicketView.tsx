@@ -36,6 +36,7 @@ export default function PortalNewTicketView() {
   const [description, setDescription] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [kbItems, setKbItems] = useState<PortalKbSearchItem[]>([]);
+  const [uploadProgress, setUploadProgress] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -89,7 +90,7 @@ export default function PortalNewTicketView() {
 
       if (files.length > 0) {
         try {
-          await portalApi.uploadPortalAttachments(ticket.id, files);
+          await portalApi.uploadPortalAttachments(ticket.id, files, setUploadProgress);
         } catch (uploadError) {
           if (portalApi.isPortalAuthError(uploadError)) {
             await refreshAuth();
@@ -100,7 +101,7 @@ export default function PortalNewTicketView() {
             state: {
               warning: `${
                 ticket.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Your ticket"
-              } was created, but some files were not uploaded. Add them again below.`,
+              } was created, but some files were not uploaded. ${uploadError instanceof Error ? uploadError.message : "Try again below."}`,
             },
           });
           return;
@@ -261,7 +262,7 @@ export default function PortalNewTicketView() {
                   disabled={saving || !summary.trim()}
                   sx={{ minHeight: 44 }}
                 >
-                  {saving ? "Submitting…" : "Submit request"}
+                  {saving ? (uploadProgress || "Submitting…") : "Submit request"}
                 </Button>
               </Stack>
             </Stack>

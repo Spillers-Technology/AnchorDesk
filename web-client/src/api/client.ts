@@ -1,3 +1,4 @@
+import { uploadTicketFiles } from "./attachmentUpload";
 /**
  * Thin API client for anchordesk backend.
  *
@@ -446,6 +447,7 @@ export function getAuditLog(opts: { entityType?: string; action?: string; limit?
 // ─── Integrations ────────────────────────────────────────────────────────────
 
 export interface StorageView {
+  maxAttachmentMiB?: number;
   backend?: "local" | "s3";
   localDir?: string;
   s3Endpoint?: string;
@@ -1510,19 +1512,10 @@ export function listAttachments(ticketId: number) {
 }
 
 /** Upload one or more files to a ticket via multipart/form-data. */
-export async function uploadAttachments(ticketId: number, files: File[]): Promise<Attachment[]> {
-  const form = new FormData();
-  for (const f of files) form.append("file", f, f.name);
-  const headers: Record<string, string> = {};
-  if (authToken) headers["Authorization"] = `Bearer ${authToken}`;
-  const res = await fetch(`/api/tickets/${ticketId}/attachments`, {
-    method: "POST",
-    body: form, // browser sets the multipart boundary Content-Type
-    headers,
-    credentials: "same-origin",
+export function uploadAttachments(ticketId: number, files: File[], onProgress?: (label: string) => void) {
+  return uploadTicketFiles<Attachment>({
+    root: "/api", ticketId, files, onProgress, headers: authToken ? { Authorization: "Bearer " + authToken } : {},
   });
-  if (!res.ok) throw new ApiError(res.status, await res.text(), `Upload failed (${res.status})`);
-  return res.json() as Promise<Attachment[]>;
 }
 
 /** URL the browser can hit directly to download an attachment (cookie auth). */

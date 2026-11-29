@@ -204,7 +204,7 @@ describe("portal views", () => {
     });
     const payload = mockedApi.createPortalTicket.mock.calls[0][0];
     expect(Object.keys(payload).sort()).toEqual(["description", "summary"]);
-    await waitFor(() => expect(mockedApi.uploadPortalAttachments).toHaveBeenCalledWith(42, [file]));
+    await waitFor(() => expect(mockedApi.uploadPortalAttachments).toHaveBeenCalledWith(42, [file], expect.any(Function)));
   });
 
   it("renders detail, posts a content-only comment, and appends uploaded attachments", async () => {
@@ -268,7 +268,7 @@ describe("portal views", () => {
       target: { files: [file] },
     });
     await waitFor(() => {
-      expect(mockedApi.uploadPortalAttachments).toHaveBeenCalledWith(42, [file]);
+      expect(mockedApi.uploadPortalAttachments).toHaveBeenCalledWith(42, [file], expect.any(Function));
     });
     const attachmentLink = await screen.findByRole("link", { name: "vpn-screen.png" });
     expect(attachmentLink.getAttribute("href")).toBe("/api/portal/attachments/9/download");

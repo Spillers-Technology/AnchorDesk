@@ -192,7 +192,8 @@ const importedProbeKeyColumn = 'col probes.api_key character varying(100) YES ';
 function keptBaselineObjects(before, after) {
   const now = new Set(after.split('\n'));
   const missing = before.split('\n').filter((line) => {
-    const expected = line === legacyProbeKeyColumn ? importedProbeKeyColumn : line;
+    const expected = line === legacyProbeKeyColumn ? importedProbeKeyColumn
+      : line.replace(/^col attachments\.size integer\(32\)/, 'col attachments.size double precision(53)');
     return !now.has(expected);
   });
   return { ok: missing.length === 0, detail: missing.slice(0, 3).join(' | ') };

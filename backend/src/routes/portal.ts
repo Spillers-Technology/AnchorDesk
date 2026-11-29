@@ -28,6 +28,9 @@ import {
 } from '../services/settingsService';
 import { normalizeFeedbackRating } from '../services/portalVocab';
 
+import { storeMultipartFile } from '../services/storage/storeMultipartFile';
+import { uploadPolicy } from '../services/attachmentPolicy';
+
 interface IdParam {
   id: string;
 }
@@ -309,6 +312,9 @@ export async function portalRoutes(server: FastifyInstance) {
         return reply.status(400).send({ error: 'Expected multipart/form-data' });
       }
 
+      if ((await getPortal()).allowAttachments === false) return reply.status(403).send({ error: 'Portal attachments disabled' });
+      const { maxFileBytes } = await uploadPolicy();
+      const maxBatchBytes = Math.max(maxFileBytes, PORTAL_ATTACHMENT_REQUEST_MAX_BYTES);
       const storage = await currentStorage();
       const staged: portalRepository.PortalAttachmentCreateInput[] = [];
       const storedKeys: string[] = [];
@@ -317,24 +323,17 @@ export async function portalRoutes(server: FastifyInstance) {
         await Promise.all(storedKeys.map((key) => storage.delete(key).catch(() => undefined)));
       };
       try {
-        for await (const part of req.files()) {
-          const buffer = await part.toBuffer();
-          requestBytes += buffer.length;
-          if (requestBytes > PORTAL_ATTACHMENT_REQUEST_MAX_BYTES) {
-            throw Object.assign(
-              new Error('Portal attachment request is too large'),
-              { statusCode: 413, code: 'PORTAL_REQUEST_TOO_LARGE' },
-            );
-          }
+        for await (const part of req.files({ limits: { fileSize: maxFileBytes + 1, files: 10 } })) {
           const filename = part.filename.slice(0, 500) || 'file';
           const contentType = (part.mimetype || 'application/octet-stream').slice(0, 150);
           const storageKey = buildKey(ticketId, filename);
-          await storage.put(storageKey, buffer, contentType);
+          const size = await storeMultipartFile(storage, storageKey, contentType, part, Math.min(maxFileBytes, maxBatchBytes - requestBytes));
+          requestBytes += size;
           storedKeys.push(storageKey);
           staged.push({
             filename,
             contentType,
-            size: buffer.length,
+            size,
             storageBackend: storage.backend,
             storageKey,
           });
@@ -378,6 +377,7 @@ export async function portalRoutes(server: FastifyInstance) {
       try {
         const storage = await storageForBackend(row.storageBackend);
         const stream = await storage.get(row.storageKey);
+        reply.header('Content-Length', row.size);
         reply.header('Content-Type', row.contentType);
         reply.header('X-Content-Type-Options', 'nosniff');
         reply.header('Cache-Control', 'private, no-store');
