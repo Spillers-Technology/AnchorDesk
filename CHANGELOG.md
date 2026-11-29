@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.13.0 — 2026-11-29 — Voice intake
+
+- Voice connectors can submit a caller-provided issue, callback details, a short summary and call disposition using a dedicated create-only credential. Configure `VOICE_INTAKE_KEY_HASHES` as a JSON map from service identity to SHA-256 digest of a random `avi_` key followed by 64 hex digits.
+- Repeated submissions for the same Asterisk call UUID produce one ticket. The endpoint returns an acknowledgement, applies normal ticket SLA policy and keeps unverified caller details separate from CRM identity. Migration 5 adds a nullable, unique call UUID to tickets.
+
 ## 2.12.0 — 2026-11-29 — Large ticket attachments
 
 - Admin → Integrations → Attachment storage now has a per-file limit of 1–2,048 MiB. Existing installs default to 25 MiB. The limit covers technician and customer uploads.
