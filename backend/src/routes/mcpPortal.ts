@@ -56,7 +56,7 @@ export function registerPortalTools(
         actor,
       );
       if (contact.email) {
-        void requestMagicLink(contact.email).catch(() => {});
+        void requestMagicLink(contact.email, { invitationContactId: contact.id }).catch(() => {});
       }
       return jsonResult(row);
     },

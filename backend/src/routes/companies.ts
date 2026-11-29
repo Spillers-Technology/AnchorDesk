@@ -118,7 +118,7 @@ export async function companyRoutes(server: FastifyInstance) {
     // magic-link request route (SMTP latency must not hold up this response).
     if (contact.email) {
       setImmediate(() => {
-        void requestMagicLink(contact.email).catch(() => {
+        void requestMagicLink(contact.email, { invitationContactId: contact.id }).catch(() => {
           req.log.warn('Portal grant auto-send of magic link failed');
         });
       });

@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink, useParams } from "react-router-dom";
 import {
   Alert,
   Box,
@@ -18,6 +18,7 @@ const NEUTRAL_SUCCESS =
   "If that email belongs to a contact, we sent a one-time sign-in link.";
 
 export default function PortalLoginView({ notice }: { notice?: string | null }) {
+  const { ticketId } = useParams();
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -31,7 +32,11 @@ export default function PortalLoginView({ notice }: { notice?: string | null }) 
     try {
       // The backend deliberately returns the same response for known and
       // unknown addresses. Keep the browser copy equally neutral.
-      await portalApi.requestMagicLink(email.trim());
+      if (ticketId && /^[1-9]\d*$/.test(ticketId)) {
+        await portalApi.requestMagicLink(email.trim(), Number(ticketId));
+      } else {
+        await portalApi.requestMagicLink(email.trim());
+      }
       setSent(true);
     } catch (requestError) {
       if (requestError instanceof portalApi.PortalApiError && requestError.status === 429) {

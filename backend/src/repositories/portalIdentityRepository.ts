@@ -1,3 +1,4 @@
+import type { RequesterPrincipal } from '../types/principal';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../db/prisma';
 
@@ -99,4 +100,32 @@ export async function revokeIfEmailAmbiguous(
       matches.map((contact) => contact.id),
     );
   }
+}
+
+/**
+ * A merge target can contain notes/files moved from another requester, including
+ * a different company after an acknowledged cross-company merge. Until portal
+ * audience membership is represented on the merge ledger, hide both tombstones
+ * and every target with a live ledger.
+ */
+export function requesterTicketWhere(
+  principal: Pick<RequesterPrincipal, 'contactId' | 'companyId' | 'email'>,
+  id?: number,
+): Prisma.TicketWhereInput {
+  return {
+    ...(id === undefined ? {} : { id }),
+    contactId: principal.contactId,
+    companyId: principal.companyId,
+    contact: {
+      is: {
+        id: principal.contactId,
+        companyId: principal.companyId,
+        email: { equals: principal.email, mode: 'insensitive' },
+      },
+    },
+    status: { not: 'Deleted' },
+    portalAccessRevokedAt: null,
+    mergedIntoId: null,
+    mergesAsTarget: { none: { unmergedAt: null } },
+  };
 }

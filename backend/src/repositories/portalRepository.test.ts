@@ -79,6 +79,7 @@ const principal: RequesterPrincipal = {
 };
 
 const tx = {
+  ticketFeedback: { findFirst: jest.fn() },
   $queryRaw: jest.fn(),
   ticket: {
     findUnique: jest.fn(),
@@ -412,6 +413,27 @@ describe('portal mutations and attachment reads', () => {
       metric: expect.objectContaining({ status: { from: 'In Progress', to: 'Resolved' } }),
     }));
     expect(mockedReconcileTicket).not.toHaveBeenCalled();
+  });
+
+  it('writes the feedback under the solve lock and stops if that write fails', async () => {
+    resolveTarget.mockResolvedValue(42);
+    tx.ticket.findUniqueOrThrow.mockResolvedValue({ id: 42, status: 'New' });
+    feedbackCreate.mockRejectedValueOnce(new Error('save failed'));
+    const input = { rating: 'positive', comment: 'badass' };
+    await expect(solveTicket(principal, 42, 'requester', input)).rejects.toThrow('save failed');
+    expect(feedbackCreate).toHaveBeenCalledWith({ ...input, ticketId: 42, contactId: 9 }, 'requester', tx);
+    expect(tx.ticket.update).not.toHaveBeenCalled();
+    expect(publishEvent).not.toHaveBeenCalled();
+  });
+
+  it('recognizes an already committed combined submission on retry', async () => {
+    resolveTarget.mockResolvedValue(42);
+    tx.ticket.findUniqueOrThrow.mockResolvedValue({ id: 42, status: 'Resolved' });
+    const input = { rating: 'positive', comment: 'badass' };
+    tx.ticketFeedback.findFirst.mockResolvedValue(input);
+    await expect(solveTicket(principal, 42, 'requester', input)).resolves.toMatchObject({ status: 'Resolved' });
+    expect(feedbackCreate).not.toHaveBeenCalled();
+    expect(tx.ticket.update).not.toHaveBeenCalled();
   });
 
   it('kicks a fire-and-forget reconcile after solving an externally-synced ticket', async () => {

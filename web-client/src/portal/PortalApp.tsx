@@ -54,6 +54,7 @@ export default function PortalApp() {
   if (status === "anonymous") {
     return (
       <Routes>
+        <Route path="/tickets/:ticketId" element={<PortalLoginView notice={notice} />} />
         <Route path="/login" element={<PortalLoginView notice={notice} />} />
         <Route path="/register" element={<PortalRegisterView />} />
         <Route path="*" element={<Navigate to="/login" replace />} />

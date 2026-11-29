@@ -206,7 +206,11 @@ export async function portalRoutes(server: FastifyInstance) {
     if (ticketId === null) return reply.status(400).send({ error: 'invalid ticket id' });
     const ticket = await portalRepository.getTicket(requester(req), ticketId);
     if (!ticket) return reply.status(404).send({ error: 'Ticket not found' });
-    return reply.send(serializePortalTicket(ticket, await getPortal()));
+    const receipt = ticket.feedback?.[0];
+    return reply.send({
+      ...serializePortalTicket(ticket, await getPortal()),
+      myFeedback: receipt ? { rating: receipt.rating, comment: receipt.comment } : null,
+    });
   });
 
   server.post<{ Params: IdParam }>(
@@ -279,11 +283,13 @@ export async function portalRoutes(server: FastifyInstance) {
       const ticketId = parseId(req.params.id);
       if (ticketId === null) return reply.status(400).send({ error: 'invalid ticket id' });
       const principal = requester(req);
-      const ticket = await portalRepository.solveTicket(
-        principal,
-        ticketId,
-        actorForRequester(principal),
-      );
+      let feedback;
+      if (req.body !== undefined) {
+        if (!(await getFeedback()).enabled) return reply.status(404).send({ error: 'Not found' });
+        feedback = feedbackBody(req.body);
+        if (typeof feedback === 'string') return reply.status(400).send({ error: feedback });
+      }
+      const ticket = await portalRepository.solveTicket(principal, ticketId, actorForRequester(principal), feedback);
       if (!ticket) return reply.status(404).send({ error: 'Ticket not found' });
       return reply.send({ id: ticket.id, status: ticket.status, updatedAt: ticket.updatedAt });
     },

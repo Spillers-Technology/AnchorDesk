@@ -1,4 +1,5 @@
 const mockTx = {
+  ticket: { findFirst: jest.fn() },
   $queryRaw: jest.fn(),
   portalMagicLink: {
     create: jest.fn(),
@@ -138,6 +139,22 @@ describe('portal auth repository', () => {
     await expect(
       findUniqueRequesterByEmail('rita@example.com'),
     ).resolves.toBeNull();
+  });
+
+  it('checks the exact requester and ticket before including a title in a sign-in email', async () => {
+    mockTx.portalMagicLink.create.mockResolvedValue({ id: 4 });
+    mockTx.ticket.findFirst.mockResolvedValue(null);
+    const result = await createMagicLink({
+      contactId: 22, expectedCompanyId: 9, expectedEmail: contact.email, ticketId: 42,
+      selectorHash: 'a'.repeat(64), verifierHash: 'b'.repeat(64), expiresAt: new Date(),
+    });
+    expect(mockTx.ticket.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { AND: expect.arrayContaining([expect.objectContaining({
+        id: 42, contactId: 22, companyId: 9, mergedIntoId: null, portalAccessRevokedAt: null,
+      })]) },
+      select: { id: true, ticketNumber: true, title: true },
+    }));
+    expect(result).toEqual({ id: 4, ticket: null });
   });
 
   it('stores only selector/verifier hashes in a short-lived row', async () => {

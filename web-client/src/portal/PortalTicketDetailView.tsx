@@ -44,8 +44,11 @@ function positiveTicketId(value: string | undefined): number | null {
 }
 
 export default function PortalTicketDetailView() {
-  const { ticketId: ticketIdParam } = useParams();
-  const ticketId = positiveTicketId(ticketIdParam);
+  const { ticketId } = useParams();
+  return <TicketDetail key={ticketId} ticketId={positiveTicketId(ticketId)} />;
+}
+
+function TicketDetail({ ticketId }: { ticketId: number | null }) {
   const location = useLocation();
   const navigationState = (location.state ?? {}) as DetailNavigationState;
   const { refresh: refreshAuth, config } = usePortalAuth();
@@ -61,7 +64,8 @@ export default function PortalTicketDetailView() {
   const [feedbackComment, setFeedbackComment] = useState("");
   const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [feedbackError, setFeedbackError] = useState(false);
-  const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
+  const [writingAnotherRating, setWritingAnotherRating] = useState(false);
+  const feedbackSubmitted = ticket?.myFeedback;
   const [solveBusy, setSolveBusy] = useState(false);
   const [solveError, setSolveError] = useState(false);
   const [solveFeedbackPrompt, setSolveFeedbackPrompt] = useState(false);
@@ -146,17 +150,16 @@ export default function PortalTicketDetailView() {
     setFeedbackError(false);
     setSuccess(null);
     try {
-      await portalApi.submitPortalFeedback(ticketId, {
+      const receipt = await portalApi.submitPortalFeedback(ticketId, {
         rating,
         ...(feedbackComment.trim() ? { comment: feedbackComment.trim() } : {}),
       });
       setRating(null);
       setFeedbackComment("");
-      setFeedbackSubmitted(true);
-      setSuccess("Thank you for your feedback.");
-    } catch (error) {
-      if (portalApi.isPortalAuthError(error)) await refreshAuth();
-      else setFeedbackError(true);
+      setWritingAnotherRating(false);
+      setTicket(current => current ? { ...current, myFeedback: receipt } : current);
+    } catch {
+      setFeedbackError(true);
     } finally {
       setFeedbackBusy(false);
     }
@@ -172,13 +175,21 @@ export default function PortalTicketDetailView() {
     setSolveError(false);
     setSuccess(null);
     try {
-      const solved = await portalApi.solvePortalTicket(ticketId);
-      setTicket((current) => current ? { ...current, status: solved.status, updatedAt: solved.updatedAt } : current);
+      const feedback = rating ? { rating, comment: feedbackComment.trim() || undefined } : undefined;
+      const solved = feedback
+        ? await portalApi.solvePortalTicket(ticketId, feedback)
+        : await portalApi.solvePortalTicket(ticketId);
+      setTicket((current) => current ? {
+        ...current, status: solved.status, updatedAt: solved.updatedAt,
+        myFeedback: feedback ? { rating: feedback.rating, comment: feedback.comment ?? null } : current.myFeedback,
+      } : current);
+      setRating(null);
+      setFeedbackComment("");
+      setWritingAnotherRating(false);
       setSolveFeedbackPrompt(false);
-      setSuccess("This request has been marked as solved.");
-    } catch (error) {
-      if (portalApi.isPortalAuthError(error)) await refreshAuth();
-      else setSolveError(true);
+      if (!feedback && !feedbackSubmitted) setSuccess("This request has been marked as solved.");
+    } catch {
+      setSolveError(true);
     } finally {
       setSolveBusy(false);
     }
@@ -268,7 +279,19 @@ export default function PortalTicketDetailView() {
         <Card>
           <CardContent sx={{ p: { xs: 2, sm: 3 }, "&:last-child": { pb: { xs: 2, sm: 3 } } }}>
             <Stack spacing={1.5}>
-              {config.feedbackEnabled && (
+              {config.feedbackEnabled && feedbackSubmitted && (
+                <Alert severity="success">
+                  {(ticket.status === "Resolved" || ticket.status === "Closed") && "Ticket marked as solved. "}
+                  Your {feedbackSubmitted.rating} feedback was received.
+                  {feedbackSubmitted.comment && <Typography sx={{ whiteSpace: "pre-wrap" }}>{feedbackSubmitted.comment}</Typography>}
+                </Alert>
+              )}
+              {config.feedbackEnabled && feedbackSubmitted && !writingAnotherRating && (
+                <Button sx={{ alignSelf: "flex-start" }} onClick={() => setWritingAnotherRating(true)}>
+                  Leave more feedback
+                </Button>
+              )}
+              {config.feedbackEnabled && (!feedbackSubmitted || writingAnotherRating) && (
                 <Box component="form" onSubmit={(event) => void submitFeedback(event)}>
                   <Stack spacing={1.25}>
                     <Box>
@@ -289,6 +312,8 @@ export default function PortalTicketDetailView() {
                           type="button"
                           variant={rating === value ? "contained" : "outlined"}
                           aria-label={`${label} rating`}
+                          aria-pressed={rating === value}
+                          disabled={feedbackBusy || solveBusy}
                           onClick={() => setRating(value)}
                           sx={{ minWidth: 44, minHeight: 44, px: 1.25 }}
                         >
@@ -298,6 +323,7 @@ export default function PortalTicketDetailView() {
                     </Stack>
                     <TextField
                       label="Tell us more (optional)"
+                      disabled={feedbackBusy || solveBusy}
                       value={feedbackComment}
                       onChange={(event) => setFeedbackComment(event.target.value)}
                       multiline
@@ -307,10 +333,10 @@ export default function PortalTicketDetailView() {
                     <Button
                       type="submit"
                       variant="outlined"
-                      disabled={!rating || feedbackBusy}
+                      disabled={!rating || feedbackBusy || solveBusy}
                       sx={{ minHeight: 44, alignSelf: { xs: "stretch", sm: "flex-start" } }}
                     >
-                      {feedbackBusy ? "Sending…" : "Send feedback"}
+                      {feedbackBusy ? "Sending…" : config.allowSelfSolve && ticket.status !== "Resolved" && ticket.status !== "Closed" ? "Send feedback only" : "Send feedback"}
                     </Button>
                   </Stack>
                 </Box>
@@ -327,10 +353,10 @@ export default function PortalTicketDetailView() {
                     variant="contained"
                     color="success"
                     onClick={() => void solveTicket()}
-                    disabled={solveBusy || ticket.status === "Resolved" || ticket.status === "Closed"}
+                    disabled={feedbackBusy || solveBusy || ticket.status === "Resolved" || ticket.status === "Closed"}
                     sx={{ minHeight: 44, alignSelf: { xs: "stretch", sm: "flex-start" } }}
                   >
-                    {solveBusy ? "Marking solved…" : solveFeedbackPrompt ? "Mark as solved without feedback" : "Mark as solved"}
+                    {solveBusy ? "Marking solved…" : rating ? "Send feedback and mark as solved" : solveFeedbackPrompt ? "Mark as solved without feedback" : "Mark as solved"}
                   </Button>
                 </Stack>
               )}

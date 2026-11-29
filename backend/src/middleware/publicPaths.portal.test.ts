@@ -12,6 +12,8 @@ describe('requester positive route allowlist', () => {
     ['POST', '/portal/tickets'],
     ['GET', '/portal/tickets/42'],
     ['POST', '/portal/tickets/42/comments'],
+    ['POST', '/portal/tickets/42/feedback'],
+    ['POST', '/portal/tickets/42/solve'],
     ['POST', '/portal/tickets/42/attachments'],
     ['GET', '/portal/attachments/17/download'],
     ['GET', '/portal-profile-avatar/12.abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO12'],
@@ -22,6 +24,9 @@ describe('requester positive route allowlist', () => {
 
   it.each([
     ['GET', '/tickets'],
+    ['GET', '/portal/tickets/42/feedback'],
+    ['PATCH', '/portal/tickets/42/solve'],
+    ['POST', '/portal/tickets/0/feedback'],
     ['POST', '/auth/logout'],
     ['GET', '/portal/admin'],
     ['DELETE', '/portal/tickets/42'],

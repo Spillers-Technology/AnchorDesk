@@ -88,7 +88,7 @@ export function isPortalSessionAllowed(method: string, url: string): boolean {
   }
   if (
     verb === 'POST' &&
-    /^\/portal\/tickets\/[1-9]\d*\/(?:comments|attachments)$/.test(path)
+    /^\/portal\/tickets\/[1-9]\d*\/(?:comments|attachments|feedback|solve)$/.test(path)
   ) {
     return true;
   }
