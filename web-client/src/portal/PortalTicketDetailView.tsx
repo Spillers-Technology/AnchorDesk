@@ -59,7 +59,8 @@ function TicketDetail({ ticketId }: { ticketId: number | null }) {
   const [commentBusy, setCommentBusy] = useState(false);
   const [commentError, setCommentError] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
-  const [uploadError, setUploadError] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [uploadProgress, setUploadProgress] = useState("");
   const [rating, setRating] = useState<"positive" | "neutral" | "negative" | null>(null);
   const [feedbackComment, setFeedbackComment] = useState("");
   const [feedbackBusy, setFeedbackBusy] = useState(false);
@@ -127,19 +128,20 @@ function TicketDetail({ ticketId }: { ticketId: number | null }) {
     event.target.value = "";
     if (!files.length || ticketId === null) return;
     setUploadBusy(true);
-    setUploadError(false);
+    setUploadError("");
     setSuccess(null);
     try {
-      const attachments = await portalApi.uploadPortalAttachments(ticketId, files);
+      const attachments = await portalApi.uploadPortalAttachments(ticketId, files, setUploadProgress);
       setTicket((current) => current
         ? { ...current, attachments: [...current.attachments, ...attachments] }
         : current);
       setSuccess(`${attachments.length === 1 ? "File" : "Files"} uploaded.`);
     } catch (error) {
       if (portalApi.isPortalAuthError(error)) await refreshAuth();
-      else setUploadError(true);
+      else setUploadError(error instanceof Error ? error.message : "Upload failed.");
     } finally {
       setUploadBusy(false);
+      setUploadProgress("");
     }
   };
 
@@ -452,8 +454,8 @@ function TicketDetail({ ticketId }: { ticketId: number | null }) {
               </Typography>
             </Box>
             {uploadError && (
-              <Alert severity="error" onClose={() => setUploadError(false)}>
-                Your files were not uploaded. Please try again.
+              <Alert severity="error" onClose={() => setUploadError("")}>
+                {uploadError}
               </Alert>
             )}
             {ticket.attachments.length > 0 && (
@@ -491,7 +493,7 @@ function TicketDetail({ ticketId }: { ticketId: number | null }) {
               disabled={uploadBusy}
               sx={{ minHeight: 44, alignSelf: { xs: "stretch", sm: "flex-start" } }}
             >
-              {uploadBusy ? "Uploading…" : "Add files"}
+              {uploadBusy ? (uploadProgress || "Uploading…") : "Add files"}
             </Button>
             <input
               ref={attachmentInput}

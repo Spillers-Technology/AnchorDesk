@@ -3,6 +3,9 @@ import * as attachmentRepo from '../repositories/attachmentRepository';
 import * as ticketRepo from '../repositories/ticketRepository';
 import { currentStorage, storageForBackend, buildKey } from '../services/storage';
 
+import { storeMultipartFile } from '../services/storage/storeMultipartFile';
+import { uploadPolicy } from '../services/attachmentPolicy';
+
 interface IdParam { id: string }
 
 export async function attachmentRoutes(server: FastifyInstance) {
@@ -22,19 +25,19 @@ export async function attachmentRoutes(server: FastifyInstance) {
     if (!req.isMultipart()) return reply.status(400).send({ error: 'Expected multipart/form-data' });
 
     const storage = await currentStorage();
+    const { maxFileBytes } = await uploadPolicy();
     const created = [];
     try {
-      for await (const part of req.files()) {
-        const buffer = await part.toBuffer(); // honors the fileSize limit; throws if exceeded
+      for await (const part of req.files({ limits: { fileSize: maxFileBytes + 1, files: 10 } })) {
         const key = buildKey(ticketId, part.filename);
         const contentType = part.mimetype || 'application/octet-stream';
-        await storage.put(key, buffer, contentType);
+        const size = await storeMultipartFile(storage, key, contentType, part, maxFileBytes);
         const row = await attachmentRepo.create(
           {
             ticketId,
             filename: part.filename,
             contentType,
-            size: buffer.length,
+            size,
             storageBackend: storage.backend,
             storageKey: key,
             createdBy: req.actorSub,
@@ -66,6 +69,7 @@ export async function attachmentRoutes(server: FastifyInstance) {
       req.log.error({ err }, 'Attachment fetch failed');
       return reply.status(404).send({ error: 'Attachment bytes not found' });
     }
+    reply.header('Content-Length', row.size);
     reply.header('Content-Type', row.contentType);
     reply.header('Content-Disposition', `attachment; filename="${encodeURIComponent(row.filename)}"`);
     return reply.send(stream);

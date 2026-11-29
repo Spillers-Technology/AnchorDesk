@@ -1,3 +1,4 @@
+import { uploadTicketFiles } from "../api/attachmentUpload";
 import type {
   PortalAttachment,
   PortalClientConfig,
@@ -114,13 +115,8 @@ export function solvePortalTicket(ticketId: number, feedback?: { rating: string;
   );
 }
 
-export async function uploadPortalAttachments(ticketId: number, files: File[]) {
-  const body = new FormData();
-  files.forEach((file) => body.append("file", file, file.name));
-  return portalRequest<PortalAttachment[]>(`/portal/tickets/${ticketId}/attachments`, {
-    method: "POST",
-    body,
-  });
+export function uploadPortalAttachments(ticketId: number, files: File[], onProgress?: (label: string) => void) {
+  return uploadTicketFiles<PortalAttachment>({ root: "/api/portal", ticketId, files, onProgress });
 }
 
 /**

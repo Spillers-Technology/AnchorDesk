@@ -67,14 +67,35 @@ describe("portal API", () => {
     expect(consoleError).not.toHaveBeenCalled();
   });
 
+  it("rejects oversize files before sending any bytes", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response({ maxFileBytes: 2 ** 31, partBytes: 8388608 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const file = new File([], "large.zip");
+    Object.defineProperty(file, "size", { value: 2 ** 31 + 1 });
+    await expect(uploadPortalAttachments(42, [file])).rejects.toThrow("2048 MiB per file");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("slices large files and returns the completed attachment", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(response({ maxFileBytes: 2097152, partBytes: 4 }))
+      .mockResolvedValueOnce(response({ id: "session" }, 201))
+      .mockResolvedValueOnce(response(null, 204)).mockResolvedValueOnce(response(null, 204))
+      .mockResolvedValueOnce(response({ id: 9 }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await uploadPortalAttachments(42, [new File(["1234567"], "test.zip")])).toEqual([{ id: 9 }]);
+    expect(fetchMock.mock.calls.slice(2, 4).map(([url, init]) => [url, init.body.size])).toEqual([
+      ["/api/portal/tickets/42/uploads/session/1", 4], ["/api/portal/tickets/42/uploads/session/2", 3],
+    ]);
+  });
+
   it("uploads multipart files without setting a JSON content type", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(response([]));
+    const fetchMock = vi.fn().mockResolvedValueOnce(response({ maxFileBytes: 26214400, partBytes: 8388608 })).mockResolvedValueOnce(response([]));
     vi.stubGlobal("fetch", fetchMock);
     const file = new File(["log"], "diagnostic.txt", { type: "text/plain" });
 
     await uploadPortalAttachments(42, [file]);
 
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect(url).toBe("/api/portal/tickets/42/attachments");
     expect(init.method).toBe("POST");
     expect(init.body).toBeInstanceOf(FormData);

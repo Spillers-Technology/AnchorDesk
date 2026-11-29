@@ -4,6 +4,7 @@
 jest.mock('../services/settingsService', () => ({
   isPortalEnabled: jest.fn().mockResolvedValue(true),
   getPortal: jest.fn().mockResolvedValue({ technicianIdentity: 'anonymous', allowSelfSolve: true }),
+  getStorage: jest.fn().mockResolvedValue({ maxAttachmentMiB: 25 }),
   getFeedback: jest.fn().mockResolvedValue({ enabled: true, promptOnSolve: true }),
 }));
 

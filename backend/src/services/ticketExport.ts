@@ -44,7 +44,7 @@ export async function renderTicketHtml(ticketId: number): Promise<string | null>
   // Inline image attachments as data URIs so the export is self-contained.
   const dataUris = new Map<number, string>();
   for (const a of ticket.attachments) {
-    if (!a.contentType.startsWith('image/')) continue;
+    if (!a.contentType.startsWith('image/') || a.size > 25 * 1024 * 1024) continue;
     try {
       const buf = await readToBuffer(a.storageBackend, a.storageKey);
       dataUris.set(a.id, `data:${a.contentType};base64,${buf.toString('base64')}`);

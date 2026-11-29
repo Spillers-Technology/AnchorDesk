@@ -266,11 +266,12 @@ export async function createTicket(
   return { ...ticket, notes: [], attachments: [] };
 }
 
-async function mutateOwnedTicket<T>(
+export async function mutateOwnedTicket<T>(
   principal: RequesterPrincipal,
   ticketId: number,
   scope: PortalTicketScope,
   mutation: (transaction: Prisma.TransactionClient) => Promise<T>,
+  timeout = 5000,
 ): Promise<T | null> {
   return prisma.$transaction(async (transaction) => {
     const expectedEmail = principal.email.trim().toLowerCase();
@@ -334,7 +335,7 @@ async function mutateOwnedTicket<T>(
     );
     if (owned.length !== 1) return null;
     return mutation(transaction);
-  });
+  }, { timeout });
 }
 
 export async function addComment(

@@ -66,6 +66,9 @@ export function isPortalSessionAllowed(method: string, url: string): boolean {
   const parsed = new URL(url, 'http://anchordesk.invalid');
   const path = parsed.pathname;
 
+  if (verb === 'GET' && path === '/portal/attachment-upload-policy') return true;
+  const upload = /^\/portal\/tickets\/[1-9]\d*\/uploads(?:\/[0-9a-f-]{36}\/(complete|[1-9]\d*))?$/.exec(path);
+  if (upload) return verb === (upload[1] && upload[1] !== 'complete' ? 'PUT' : 'POST');
   if (verb === 'GET' && path === '/portal/auth/me') return true;
   if (verb === 'POST' && path === '/portal/auth/logout') return true;
   if (

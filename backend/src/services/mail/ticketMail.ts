@@ -23,11 +23,21 @@ import * as mailboxRepo from '../../repositories/mailboxRepository';
 import * as attachmentRepo from '../../repositories/attachmentRepository';
 import * as mailIdentityRepo from '../../repositories/mailIdentityRepository';
 import { getSmtp } from '../settingsService';
-import { readToBuffer } from '../storage';
+import { Readable } from 'node:stream';
+import { readToBuffer, storageForBackend } from '../storage';
+
 import { mailTransport } from './SmtpMailTransport';
 import { OutboundAttachment } from './MailTransport';
 import { sanitizeEmailHtml, htmlToText } from './sanitizeHtml';
 import { buildReferenceChain, generateMessageId, tagSubjectWithTicket } from './threading';
+
+function mailContent(a: { size: number; storageBackend: string; storageKey: string }) {
+  if (a.size <= 25 * 1024 * 1024) return readToBuffer(a.storageBackend, a.storageKey);
+  return Readable.from((async function* () {
+    const store = await storageForBackend(a.storageBackend);
+    yield* await store.get(a.storageKey);
+  })());
+}
 
 export interface SendTicketEmailInput {
   to: string | string[];
@@ -76,7 +86,7 @@ async function embedInlineImages(
   for (const a of rows) {
     const id = a.id;
     try {
-      const content = await readToBuffer(a.storageBackend, a.storageKey);
+      const content = await mailContent(a);
       const cid = `att${id}@anchordesk`;
       inline.push({ filename: a.filename, content, contentType: a.contentType, cid });
       out = out.split(`/api/attachments/${id}/download`).join(`cid:${cid}`);
@@ -142,7 +152,7 @@ export async function sendTicketEmail(ticketId: number, input: SendTicketEmailIn
   const attachments: OutboundAttachment[] = await Promise.all(
     attachmentRows.map(async (a) => ({
       filename: a.filename,
-      content: await readToBuffer(a.storageBackend, a.storageKey),
+      content: await mailContent(a),
       contentType: a.contentType,
     })),
   );

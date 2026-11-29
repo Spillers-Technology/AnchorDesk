@@ -67,6 +67,7 @@ export interface DattoConfig {
   apiSecretKey: string;
 }
 export interface StorageConfig {
+  maxAttachmentMiB?: number;
   backend: "local" | "s3";
   localDir: string;
   s3Endpoint: string;
@@ -162,7 +163,7 @@ function envDefaults(key: IntegrationKey): Record<string, unknown> {
     case "datto":
       return { ...config.datto };
     case "storage":
-      return { ...config.storage };
+      return { ...config.storage, maxAttachmentMiB: 25 };
     case "tickets":
       return { numberDigits: config.ticketNumberDigits };
     case "ui":
@@ -184,10 +185,10 @@ async function load(key: IntegrationKey): Promise<Record<string, unknown>> {
   // ConnectWise credentials drive remote tenant identity and may be rotated by
   // any backend replica. Never serve them from a process-local cache: each
   // account-locked operation must capture the current database snapshot.
-  if (key !== "connectwise" && cache.has(key)) return cache.get(key)!;
+  if (key !== "storage" && key !== "connectwise" && cache.has(key)) return cache.get(key)!;
   const row = await prisma.setting.findUnique({ where: { key } });
   const value = (row?.value as Record<string, unknown>) ?? envDefaults(key);
-  if (key !== "connectwise") cache.set(key, value);
+  if (key !== "storage" && key !== "connectwise") cache.set(key, value);
   return value;
 }
 
@@ -320,6 +321,7 @@ export async function getStorage(): Promise<StorageConfig> {
   const backend = v.backend === "s3" ? "s3" : "local";
   return {
     backend,
+    maxAttachmentMiB: Number(v.maxAttachmentMiB ?? 25),
     localDir: String(v.localDir ?? "./data/attachments"),
     s3Endpoint: String(v.s3Endpoint ?? ""),
     s3Region: String(v.s3Region ?? "us-east-1"),
@@ -377,6 +379,12 @@ export async function updateSetting(
   key: IntegrationKey,
   patch: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
+  if (key === "storage" && "maxAttachmentMiB" in patch) {
+    const limit = patch.maxAttachmentMiB;
+    if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 2048) {
+      throw new IntegrationSettingValidationError("Maximum attachment size must be a whole number from 1 to 2048 MiB.");
+    }
+  }
   if (key === "connectwise") return updateConnectwiseSetting(patch);
   const current = await load(key);
   const next = { ...current };

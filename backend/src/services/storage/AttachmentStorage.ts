@@ -13,6 +13,11 @@ export interface AttachmentStorage {
   readonly backend: 'local' | 's3';
   /** Persist bytes under `key`. */
   put(key: string, body: Buffer, contentType: string): Promise<void>;
+  /** A private, incomplete upload; its key is unique to this session. */
+  beginUpload(key: string, contentType: string): Promise<string>;
+  writePart(key: string, uploadId: string, part: number, offset: number, bytes: Buffer): Promise<string>;
+  finishUpload(key: string, uploadId: string, parts: string[], size: number): Promise<void>;
+  abortUpload(key: string, uploadId: string): Promise<void>;
   /** Stream bytes back out for `key`. */
   get(key: string): Promise<Readable>;
   /** Remove the object. Missing objects resolve without error. */

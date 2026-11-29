@@ -494,6 +494,24 @@ model Note {
 }
 
 // A file attached to a ticket (and optionally to a specific note, e.g. an email
+model AttachmentUpload {
+  id           String   @id @default(uuid()) @db.Uuid
+  ticketId     Int      @map("ticket_id")
+  owner        String
+  filename     String   @db.VarChar(500)
+  contentType  String   @map("content_type") @db.VarChar(150)
+  size         Float
+  backend      String
+  storageKey   String   @map("storage_key")
+  providerId   String   @map("provider_id")
+  parts        String[] @default([])
+  attachmentId Int?     @map("attachment_id")
+  expiresAt    DateTime @map("expires_at")
+
+  @@index([expiresAt])
+  @@map("attachment_uploads")
+}
+
 // attachment). Bytes live in object storage (local disk or S3-compatible) keyed
 // by storageKey; only metadata is in Postgres. storageBackend records which
 // backend holds the bytes so downloads resolve correctly after a config change.
@@ -503,7 +521,7 @@ model Attachment {
   noteId         Int?     @map("note_id")
   filename       String   @db.VarChar(500)
   contentType    String   @default("application/octet-stream") @map("content_type") @db.VarChar(150)
-  size           Int      @default(0)
+  size           Float    @default(0)
   storageBackend String   @default("local") @map("storage_backend") @db.VarChar(20)
   storageKey     String   @map("storage_key") @db.VarChar(500)
   createdBy      String?  @map("created_by") @db.VarChar(255)
