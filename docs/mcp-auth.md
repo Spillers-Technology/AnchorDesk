@@ -21,15 +21,27 @@ client and MCP server.
 | Conversation | `add_note`, `log_time`, and threaded `send_ticket_email` |
 | Audit | `get_ticket_history` returns the actor-attributed ticket revision stream |
 | Labels | `list_labels` and `set_ticket_label` (apply or remove) |
-| Configuration | `list_teams` and `list_custom_fields` expose the ids/keys agents need for ticket writes |
+| Configuration | `list_teams`, `list_projects`, and `list_custom_fields` expose IDs and keys for ticket writes |
 | Views | `list_saved_views` returns the current user's personal views plus admin-published shared filter sets; pass a view's filters to `list_tickets` |
 | Checklists | Full item and template coverage is listed below; `get_ticket` also embeds the ordered working checklist |
 
-Administration of teams, field definitions, automation rules, and shared views
-remains in the authenticated REST/web admin surfaces. MCP consumes those
-definitions but does not bypass their ownership or admin boundaries. Checklist
-templates are the exception: their full admin CRUD is available through
-explicitly admin-gated MCP tools.
+### Admin configuration tools
+
+These tools require the admin role. They use the same authenticated routes,
+validation, and ownership rules as the admin console. Changes are recorded
+under the authenticated operator with the `(mcp)` channel.
+
+| Area | Available operations |
+| --- | --- |
+| Projects | Create and update project settings, memberships, and contract assignments. Read `list_projects` before replacing the complete settings with `update_project`. |
+| Contracts and SLA | List, create, and update contracts. List, create, update, and delete standalone SLA policies. Set contract targets through `update_contract`. |
+| Teams and labels | Create, update, and delete teams and labels. Add or remove team members. |
+| Saved views | Create, update, and delete views, including admin-shared filters. |
+| Automations | List, preview, create, update, and delete rules. Use `preview_automation` to inspect recent matches before enabling a rule. The preview evaluates conditions and saves no changes. |
+| NetViz | Read the last inventory import status and start a manual import. |
+
+Custom-field definitions, identity configuration, mail routing, and integration
+configuration are still handled by the admin console.
 
 ### Checklist tool matrix
 

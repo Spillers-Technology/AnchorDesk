@@ -27,6 +27,7 @@ import * as userRepo from '../repositories/userRepository';
 import * as apiTokens from '../services/auth/apiTokens';
 import { isPortalSessionAllowed, isPublic } from './publicPaths';
 import { mcpWwwAuthenticateHeader } from '../services/auth/mcpOAuth';
+import { McpAdminRequest } from '../services/auth/mcpAdminRequest';
 import { authorizePortalKbRead } from './kbPortalAccess';
 import type { RequesterPrincipal } from '../types/principal';
 import { isPortalEnabled } from '../services/settingsService';
@@ -209,7 +210,7 @@ export async function registerAuthHook(server: FastifyInstance) {
       }
       request.user = DEV_ADMIN;
       request.principal = { kind: 'staff', user: DEV_ADMIN };
-      request.actorSub = 'system';
+      request.actorSub = request.raw instanceof McpAdminRequest ? actorFor(DEV_ADMIN.username, 'mcp') : 'system';
       request.authChannel = 'web';
     });
     return;
@@ -236,7 +237,7 @@ export async function registerAuthHook(server: FastifyInstance) {
         const user = toAuthUser(sessionPrincipal.user);
         request.user = user;
         request.principal = { kind: 'staff', user };
-        request.actorSub = sessionPrincipal.user.username;
+        request.actorSub = actorFor(user.username, request.raw instanceof McpAdminRequest ? 'mcp' : 'web');
         request.authChannel = 'web';
         return enforceBaseline(request, reply);
       }
@@ -254,7 +255,7 @@ export async function registerAuthHook(server: FastifyInstance) {
         if (user) {
           request.user = toAuthUser(user);
           request.principal = { kind: 'staff', user: request.user };
-          request.actorSub = actorFor(user.username, 'api');
+          request.actorSub = actorFor(user.username, request.raw instanceof McpAdminRequest ? 'mcp' : 'api');
           request.authChannel = 'api';
           return enforceBaseline(request, reply);
         }
@@ -267,7 +268,7 @@ export async function registerAuthHook(server: FastifyInstance) {
         if (user) {
           request.user = user;
           request.principal = { kind: 'staff', user };
-          request.actorSub = actorFor(user.username, 'api');
+          request.actorSub = actorFor(user.username, request.raw instanceof McpAdminRequest ? 'mcp' : 'api');
           request.authChannel = 'api';
           return enforceBaseline(request, reply);
         }
