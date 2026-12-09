@@ -43,6 +43,8 @@ export function isPublic(url: string, method?: string): boolean {
   if (path === '/oauth/register') return true;
   if (path === '/oauth/authorize') return true;
   if (path === '/oauth/token') return true;
+  // This one endpoint authenticates a dedicated, write-only voice credential in its own hook.
+  if (path === '/voice-intake/tickets' && method?.toUpperCase() === 'POST') return true;
   if (PUBLIC_PORTAL_AUTH.has(path)) {
     // Supplying a method is the runtime path; the optional form preserves the
     // dependency-free path checks used by existing unit tests.

@@ -4,6 +4,7 @@ import formbody from '@fastify/formbody';
 import rateLimit from '@fastify/rate-limit';
 import multipart from '@fastify/multipart';
 import websocket from '@fastify/websocket';
+import { voiceIntakeRoutes } from './routes/voiceIntake';
 import { ticketRoutes } from './routes/tickets';
 import { attachmentUploadRoutes } from './routes/attachmentUploads';
 import { pruneExpiredUploads } from './services/attachmentUploads';
@@ -137,6 +138,7 @@ async function start() {
 
   // Core local-DB routes (tickets, notes, history)
   server.register(ticketRoutes);
+  server.register(voiceIntakeRoutes);
   // Ticket attachments (upload/download/delete; local-disk or S3 storage)
   server.register(attachmentRoutes);
   server.register(attachmentUploadRoutes, { portal: false });

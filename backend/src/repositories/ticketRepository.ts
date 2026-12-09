@@ -208,6 +208,8 @@ export interface UpdateTicketOptions {
 }
 
 export interface CreateTicketOptions {
+  /** Trusted call UUID supplied only by the voice intake endpoint. */
+  voiceCallId?: string;
   /**
    * Optional Contact identity guard for requester-originated creation. The
    * Contact row is locked and revalidated in the insert/audit transaction.
@@ -484,6 +486,7 @@ export async function create(
           : undefined,
         source: input.source ?? 'local',
         ticketNumber: clamp(ticketNumber, 50),
+        voiceCallId: options.voiceCallId,
         externalId: clamp(input.externalId, 255),
         externalProvider: clamp(input.externalProvider, 50),
         syncConnectionId: input.syncConnectionId ?? null,

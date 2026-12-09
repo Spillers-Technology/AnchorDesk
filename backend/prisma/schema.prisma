@@ -261,6 +261,7 @@ model Contact {
 }
 
 model Ticket {
+  voiceCallId           String?      @unique @map("voice_call_id") @db.Uuid
   id                    Int          @id @default(autoincrement())
   ticketNumber          String?      @map("ticket_number") @db.VarChar(50)
   title                 String       @db.VarChar(255)

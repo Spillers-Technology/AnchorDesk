@@ -166,8 +166,8 @@ Open **http://localhost:5173** — `/api/*`, `/probe/*`, and `/mcp/*` are proxie
 
 For the complete Compose stack, run `docker compose up --build`. Tagged release images are published as:
 
-- `ghcr.io/spillers-technology/anchordesk-backend:2.12.0`
-- `ghcr.io/spillers-technology/anchordesk-web-client:2.12.0`
+- `ghcr.io/spillers-technology/anchordesk-backend:2.13.0`
+- `ghcr.io/spillers-technology/anchordesk-web-client:2.13.0`
 
 Before running AnchorDesk for real work, read [docs/backup-restore.md](docs/backup-restore.md) — the database **and** your `ENCRYPTION_KEY` are both needed to restore.
 
@@ -238,7 +238,7 @@ The wire contract lives in [backend/src/providers/NetVizProvider.ts](backend/src
 - [docs/upgrading.md](docs/upgrading.md) — the upgrade procedure and per-version notes
 - [docs/backup-restore.md](docs/backup-restore.md) — what to back up, how, and a restore you can rehearse
 - [SECURITY.md](SECURITY.md) — supported versions and how to report a vulnerability
-- [docs/releases/](docs/releases/) — full per-version release notes (latest: [2.12.0 — Large ticket attachments](docs/releases/RELEASE_NOTES_v2.12.0.md)); see [CHANGELOG.md](CHANGELOG.md) for the condensed log
+- [docs/releases/](docs/releases/) — full per-version release notes (latest: [2.13.0 — Voice intake](docs/releases/RELEASE_NOTES_v2.13.0.md)); see [CHANGELOG.md](CHANGELOG.md) for the condensed log
 - [CLAUDE.md](CLAUDE.md) — developer reference
 
 ## Support and pricing
