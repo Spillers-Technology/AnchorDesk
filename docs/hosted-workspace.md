@@ -25,3 +25,11 @@ Once the platform has verified the workspace grant relay and provisioned the pee
 A technician or owner with an explicit screen-view grant can prepare a handoff from a ticket and continue in Flyw8t. The installed OIDC clients must use an issuer and subject that Flyw8t recognizes for that staff member. Flyw8t verifies the identity and current grant and handles participant consent. AnchorDesk records the requester, handoff ID, timestamps and resulting session ID and state. It sends a workspace-derived opaque ticket reference to Flyw8t. The browser resume address appears only when the staff member starts a handoff.
 
 Use two disposable workspaces to verify the complete login, final staff seat, handoff, consent, screen view, recording of session reference, grant revocation and session closure. Public enrollment remains gated on that evidence.
+
+## Relay desired support grants
+
+Set `HOSTED_SUPPORT_GRANT_READ_TOKEN` to a dedicated per-workspace value of `adkgr_` followed by at least 32 URL-safe characters. The separate registry worker reads the internal backend Service over its restricted network. The web ingress does not proxy that route. Send the credential in an `Authorization: Bearer` header to `GET /internal/hosted/v1/support-grants?after=0&limit=100`.
+
+The response identifies `workspace_id` and returns ordered `items` with `issuer`, `subject`, `enabled` and `revision`. Follow `next_cursor` until `has_more` is false. Revisions and cursors are decimal strings that the worker must preserve exactly. Persist the cursor only after acknowledging the page in Flyw8t. An empty page returns the input cursor. The feed gives the latest desired state for each identity, with a greater revision for subsequent updates and a retained disabled row after staff deactivation, downgrade or deletion. Re-adding the same issuer and subject does not restore an earlier grant.
+
+The relay holds the Flyw8t write credential separately. Keep its workspace/identity mapping verified and reconcile grant revocation following backup or restore before allowing access. The producer and relay do not establish successful consent, viewing, or session closure without an end-to-end check.

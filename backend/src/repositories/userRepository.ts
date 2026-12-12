@@ -9,6 +9,7 @@ import { AuthProvider, Prisma, User, UserRole } from '@prisma/client';
 import { prisma } from '../db/prisma';
 import * as audit from './auditRepository';
 import { config, hostedOidcEnabled } from '../config/config';
+import { projectHostedSupportGrant } from './hostedSupportGrantRepository';
 import { assertStaffSeat, HOSTED_STAFF_LIMIT, withHostedStaffLock } from './hostedWorkspaceRepository';
 
 /** Whether an SSO identity's email is in the AUTH_ADMIN_EMAILS allowlist. */
@@ -108,6 +109,7 @@ export function inviteHostedOidcStaff(
       changedBy: actor,
       newValue: { username: user.username, role: user.role, authProvider: 'oidc' },
     }, db);
+    await projectHostedSupportGrant(db, input.subject, false);
     return user;
   });
 }
@@ -229,6 +231,11 @@ async function updateUser(id: number, input: UpdateUserInput, actor: string, db:
 
   const user = await db.user.update({ where: { id }, data });
 
+  if (hostedOidcEnabled() && before && user.authProvider === 'oidc' && user.subject &&
+      (before.attendedScreenView !== user.attendedScreenView || before.isActive !== user.isActive || before.role !== user.role)) {
+    await projectHostedSupportGrant(db, user.subject, user.attendedScreenView && user.isActive);
+  }
+
   // Deactivating a user kills their live sessions immediately.
   if (input.isActive === false) {
     await db.session.deleteMany({ where: { userId: id } });
@@ -271,16 +278,24 @@ export async function setPassword(id: number, passwordHash: string, actor: strin
 }
 
 export async function remove(id: number, actor: string): Promise<User | null> {
-  const user = await prisma.user.findUnique({ where: { id } });
+  if (config.hostedWorkspaceId) return withHostedStaffLock((db) => removeUser(id, actor, db));
+  return removeUser(id, actor, prisma);
+}
+
+async function removeUser(id: number, actor: string, db: Prisma.TransactionClient): Promise<User | null> {
+  const user = await db.user.findUnique({ where: { id } });
   if (!user) return null;
-  await prisma.user.delete({ where: { id } });
+  await db.user.delete({ where: { id } });
+  if (hostedOidcEnabled() && user.authProvider === 'oidc' && user.subject) {
+    await projectHostedSupportGrant(db, user.subject, false);
+  }
   await audit.record({
     entityType: 'user',
     entityId: id,
     action: 'delete',
     changedBy: actor,
     oldValue: { username: user.username, role: user.role },
-  });
+  }, db);
   return user;
 }
 

@@ -25,6 +25,7 @@ export const config = {
   hostedOwnerIssuer: process.env.HOSTED_WORKSPACE_OWNER_ISSUER || '',
   hostedOwnerSubject: process.env.HOSTED_WORKSPACE_OWNER_SUBJECT || '',
   hostedOidcRequiredAcr: process.env.HOSTED_OIDC_REQUIRED_ACR || '',
+  hostedSupportGrantReadToken: process.env.HOSTED_SUPPORT_GRANT_READ_TOKEN || '',
   hostedOidcDiscoveryUrl: process.env.HOSTED_OIDC_DISCOVERY_URL || '',
   hostedSupport: {
     apiUrl: process.env.FLYW8T_HOSTED_API_URL || '',

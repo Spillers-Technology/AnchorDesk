@@ -206,6 +206,17 @@ model HostedSupportHandoff {
   @@map("hosted_support_handoffs")
 }
 
+// Last desired grant per verified identity. False rows survive user deletion.
+model HostedSupportGrant {
+  issuer   String
+  subject  String  @db.VarChar(255)
+  enabled  Boolean
+  revision BigInt  @unique @default(autoincrement())
+
+  @@id([issuer, subject])
+  @@map("hosted_support_grants")
+}
+
 
 // Generic key/value settings store (jsonb), used for integration config that an
 // admin edits in the UI: 'smtp', 'connectwise', 'tactical'. Seeded from env on

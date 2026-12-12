@@ -4,6 +4,7 @@ import { prisma } from '../db/prisma';
 import { ensureAuthSettings } from '../services/auth/authConfig';
 import { hashPassword, MIN_PASSWORD_LENGTH } from '../services/auth/password';
 import * as audit from './auditRepository';
+import { seedHostedSupportGrants } from './hostedSupportGrantRepository';
 
 export const HOSTED_STAFF_LIMIT = 20;
 export const isOidcSubject = (value: unknown): value is string =>
@@ -97,7 +98,7 @@ export async function bootstrapHostedWorkspace(): Promise<void> {
       if (oidc && existing.owner.authProvider === 'local') {
         await db.user.update({
           where: { id: existing.ownerUserId },
-          data: { authProvider: 'oidc', subject: ownerSubject, passwordHash: null },
+          data: { authProvider: 'oidc', subject: ownerSubject, passwordHash: null, attendedScreenView: false },
         });
         await db.user.updateMany({
           where: { authProvider: 'local' },
@@ -112,6 +113,7 @@ export async function bootstrapHostedWorkspace(): Promise<void> {
           newValue: { authProvider: 'oidc' },
         }, db);
       }
+      if (oidc) await seedHostedSupportGrants(db);
       return;
     }
     if (await db.user.count()) throw new Error('A new hosted workspace requires an empty staff directory');
@@ -132,6 +134,7 @@ export async function bootstrapHostedWorkspace(): Promise<void> {
       },
     });
     await db.hostedWorkspace.create({ data: { id: workspaceId, ownerUserId: user.id, ownerIssuer, ownerSubject } });
+    if (oidc) await seedHostedSupportGrants(db);
     await audit.record({
       entityType: 'user',
       entityId: user.id,
