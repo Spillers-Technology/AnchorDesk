@@ -30,8 +30,12 @@ const PUBLIC_PORTAL_AUTH = new Set([
   '/portal/register',
 ]);
 
+// This private service route authenticates with its own read-only credential.
+export const HOSTED_SUPPORT_GRANT_FEED_PATH = '/internal/hosted/v1/support-grants';
+
 export function isPublic(url: string, method?: string): boolean {
   const path = url.split('?')[0];
+  if (path === HOSTED_SUPPORT_GRANT_FEED_PATH) return true;
   if (path === '/ping' || path === '/ping/hosted-workspace' || path === '/ping/hosted-oidc') return true;
   if (path.startsWith('/probe/')) return true;
   if (path === '/.well-known/oauth-protected-resource') return true;
