@@ -12,6 +12,9 @@ import { mailRoutes } from './mail';
 import { pingRoutes } from './ping';
 import { userRoutes } from './users';
 
+// Hosted local staging never contacts the external OIDC provider.
+jest.mock('openid-client', () => ({}));
+
 const suite = process.env.ANCHORDESK_POSTGRES_INTEGRATION === '1' ? describe : describe.skip;
 const WORKSPACE = '98568efa-2152-4b93-a7cb-b0e198dff36f';
 const OTHER_WORKSPACE = '189294a8-026b-4c91-8736-8836aaa24252';
