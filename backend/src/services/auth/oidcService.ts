@@ -24,6 +24,7 @@ export interface OidcStart {
 export interface OidcResult {
   issuer: string;
   acr?: string;
+  amr?: string[];
   subject: string;
   username: string;
   displayName?: string;
@@ -108,6 +109,9 @@ export async function completeLogin(
   return {
     issuer: claims.iss,
     acr: typeof claims.acr === 'string' ? claims.acr : undefined,
+    amr: Array.isArray(claims.amr)
+      ? claims.amr.filter((method): method is string => typeof method === 'string')
+      : undefined,
     subject: String(claims.sub),
     username,
     displayName: typeof claims.name === 'string' ? claims.name : undefined,

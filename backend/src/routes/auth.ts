@@ -536,7 +536,8 @@ export async function authRoutes(server: FastifyInstance) {
 
       const result = await oidcService.completeLogin(currentUrl.href, checks);
       if (hostedOidcEnabled()) {
-        if (result.issuer !== config.hostedOwnerIssuer || result.acr !== config.hostedOidcRequiredAcr) {
+        if (result.issuer !== config.hostedOwnerIssuer || result.acr !== config.hostedOidcRequiredAcr ||
+            !result.amr?.includes('mfa')) {
           return reply.status(403).send({ error: 'This sign-in does not meet workspace requirements' });
         }
         const token = await withHostedStaffLock(async (db) => {
