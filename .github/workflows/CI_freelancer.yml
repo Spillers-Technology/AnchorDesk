@@ -1,0 +1,35 @@
+name: Hosted workspace control plane
+on:
+  pull_request:
+    paths:
+      - 'platform/freelancer-control-plane/**'
+      - '.github/workflows/CI_freelancer.yml'
+permissions:
+  contents: read
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: platform/freelancer-control-plane
+    env:
+      REGISTRY_DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/registry_test
+      TEST_REGISTRY_DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/registry_test
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: registry_test
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run migrate
+      - run: npm run test:postgres
