@@ -1,0 +1,27 @@
+{
+  "name": "freelancer-control-plane",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "prisma generate --schema prisma/schema.prisma",
+    "migrate": "prisma migrate deploy --schema prisma/schema.prisma",
+    "build": "tsc -p tsconfig.json",
+    "start:registry": "node dist/server.js",
+    "start:worker": "node dist/worker.js",
+    "start:deployer": "node dist/deployer.js",
+    "test:postgres": "npm run generate && npm run build && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.2",
+    "@fastify/formbody": "^8.0.2",
+    "@fastify/rate-limit": "^11.1.0",
+    "@prisma/client": "^6.19.3",
+    "fastify": "^5.10.0",
+    "openid-client": "^6.8.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1",
+    "prisma": "^6.19.3",
+    "typescript": "^5.9.3"
+  }
+}

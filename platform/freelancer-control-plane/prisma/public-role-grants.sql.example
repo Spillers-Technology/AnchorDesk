@@ -1,0 +1,26 @@
+-- Run as the registry database owner after `npm run migrate`.
+-- Create the login role and load its password from the secret manager separately.
+GRANT CONNECT ON DATABASE freelancer_registry TO freelancer_registry_public;
+GRANT USAGE ON SCHEMA public TO freelancer_registry_public;
+
+-- Column-level access keeps the public process away from encrypted Flyw8t and
+-- AnchorDesk credentials. It cannot update a workspace or its provisioning state.
+GRANT SELECT (id, name, owner_issuer, owner_subject, status, anchordesk_origin)
+  ON hosted_workspaces TO freelancer_registry_public;
+GRANT INSERT (id, name, owner_issuer, owner_subject)
+  ON hosted_workspaces TO freelancer_registry_public;
+GRANT SELECT (id) ON hosted_workspaces TO freelancer_registry_public;
+
+GRANT SELECT (id, token_hash, issuer, subject, expires_at)
+  ON registry_sessions TO freelancer_registry_public;
+GRANT INSERT (id, token_hash, issuer, subject, expires_at)
+  ON registry_sessions TO freelancer_registry_public;
+GRANT DELETE ON registry_sessions TO freelancer_registry_public;
+
+-- The public transaction may enqueue exactly the workspace it just inserted.
+-- Any re-enqueue is safe because the private worker is idempotent.
+GRANT INSERT (id, workspace_id, updated_at) ON provisioning_outbox TO freelancer_registry_public;
+GRANT SELECT (id) ON provisioning_outbox TO freelancer_registry_public;
+
+REVOKE ALL ON support_grant_feeds, support_grant_outbox FROM freelancer_registry_public;
+REVOKE UPDATE, DELETE ON hosted_workspaces, provisioning_outbox FROM freelancer_registry_public;

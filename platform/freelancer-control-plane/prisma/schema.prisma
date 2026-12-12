@@ -1,0 +1,90 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("REGISTRY_DATABASE_URL")
+}
+
+model HostedWorkspace {
+  id                   String   @id @db.Uuid
+  name                 String   @db.VarChar(80)
+  ownerIssuer          String   @map("owner_issuer") @db.VarChar(1000)
+  ownerSubject         String   @map("owner_subject") @db.VarChar(255)
+  status               String   @default("pending") @db.VarChar(32)
+  anchordeskOrigin     String?  @map("anchordesk_origin") @db.VarChar(500)
+  flyw8tOrganizationId String?  @map("flyw8t_organization_id") @db.VarChar(128)
+  handoffTokenCiphertext String? @map("handoff_token_ciphertext") @db.Text
+  grantReadTokenCiphertext String? @map("grant_read_token_ciphertext") @db.Text
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  outbox               ProvisioningOutbox?
+  grantFeed            SupportGrantFeed?
+  grants               SupportGrantOutbox[]
+
+  @@unique([ownerIssuer, ownerSubject])
+  @@map("hosted_workspaces")
+}
+
+model RegistrySession {
+  id          String   @id @default(uuid()) @db.Uuid
+  tokenHash   String   @unique @map("token_hash") @db.VarChar(64)
+  issuer      String   @db.VarChar(1000)
+  subject     String   @db.VarChar(255)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("registry_sessions")
+}
+
+model ProvisioningOutbox {
+  id           String   @id @default(uuid()) @db.Uuid
+  workspaceId  String   @unique @map("workspace_id") @db.Uuid
+  state        String   @default("pending") @db.VarChar(32)
+  attempts     Int      @default(0)
+  availableAt  DateTime @default(now()) @map("available_at") @db.Timestamptz(6)
+  leaseUntil   DateTime? @map("lease_until") @db.Timestamptz(6)
+  lastError    String?  @map("last_error") @db.VarChar(500)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace    HostedWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([state, availableAt])
+  @@map("provisioning_outbox")
+}
+
+model SupportGrantFeed {
+  workspaceId String   @id @map("workspace_id") @db.Uuid
+  cursor      String   @default("0") @db.VarChar(200)
+  nextPollAt  DateTime @default(now()) @map("next_poll_at") @db.Timestamptz(6)
+  attempts    Int      @default(0)
+  lastError   String?  @map("last_error") @db.VarChar(500)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace  HostedWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@map("support_grant_feeds")
+}
+
+model SupportGrantOutbox {
+  id          String   @id @default(uuid()) @db.Uuid
+  sequence    BigInt   @unique @default(autoincrement())
+  workspaceId String   @map("workspace_id") @db.Uuid
+  issuer      String   @db.VarChar(1000)
+  subject     String   @db.VarChar(255)
+  revision    String   @db.VarChar(200)
+  enabled     Boolean
+  state       String   @default("pending") @db.VarChar(32)
+  attempts    Int      @default(0)
+  availableAt DateTime @default(now()) @map("available_at") @db.Timestamptz(6)
+  lastError   String?  @map("last_error") @db.VarChar(500)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace   HostedWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, issuer, subject, revision])
+  @@index([state, availableAt, sequence])
+  @@index([workspaceId, issuer, subject, sequence])
+  @@map("support_grant_outbox")
+}
