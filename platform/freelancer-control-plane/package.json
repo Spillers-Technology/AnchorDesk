@@ -7,9 +7,9 @@
     "migrate": "prisma migrate deploy --schema prisma/schema.prisma",
     "build": "tsc -p tsconfig.json",
     "start:registry": "node dist/server.js",
-    "start:worker": "node dist/worker.js",
+    "start:worker": "node dist/workerMain.js",
     "start:deployer": "node dist/deployer.js",
-    "test:postgres": "npm run generate && npm run build && node --test test/*.test.mjs"
+    "test:postgres": "npm run generate && npm run build && node --test --test-concurrency=1 test/*.test.mjs"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.2",

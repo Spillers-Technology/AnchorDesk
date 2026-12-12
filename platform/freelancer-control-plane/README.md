@@ -88,7 +88,11 @@ Flyw8t idempotent grant endpoint as a JSON integer. The worker retires older pen
 revision arrives. Flyw8t rejects stale revisions. Grant processing runs
 independently of Kubernetes rollouts. Each feed request uses the private
 backend service in the UUID-derived namespace. The worker needs the labels
-and namespace in HomeLab_ac PR #70. Verify encrypted cluster transport and
+and namespace in HomeLab_ac PR #70 plus the Flyw8t allowlist label
+`app=workspace-provisioner` from PR #68. Set the worker's
+`FLYW8T_HOSTED_API_URL` to the private platform service. Set the deployer's
+value to `http://flyw8t-ticket-handoff.flyw8t-beta.svc.cluster.local:8080`
+so tenant backends can reach only the ticket handoff proxy. Verify encrypted cluster transport and
 NetworkPolicy enforcement before sending a bearer across nodes.
 
 ## Separate runtime identities

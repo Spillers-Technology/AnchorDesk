@@ -220,7 +220,7 @@ async function reconcileGrantQueue(): Promise<void> {
   }
 }
 
-async function syncReadyWorkspaces(): Promise<void> {
+export async function syncReadyWorkspaces(): Promise<void> {
   const workspaces = await prisma.hostedWorkspace.findMany({ where: { status: 'ready' } });
   for (const workspace of workspaces) {
     try { await syncGrantFeed(workspace); }
@@ -229,7 +229,7 @@ async function syncReadyWorkspaces(): Promise<void> {
   await reconcileGrantQueue();
 }
 
-async function provisionNext(): Promise<void> {
+export async function provisionNext(): Promise<void> {
   const job = await claim();
   if (job) {
     try { await provision(job); }
@@ -240,17 +240,4 @@ async function provisionNext(): Promise<void> {
   }
 }
 
-// A slow Kubernetes rollout must not pause revocations for existing tenants.
-async function loop(task: () => Promise<void>) {
-  for (;;) {
-    try { await task(); }
-    catch { console.error(JSON.stringify({ event: 'worker_iteration_failed', task: task.name })); }
-    await new Promise((resolve) => setTimeout(resolve, workerConfig.intervalMs));
-  }
-}
-
-async function main() {
-  console.log(JSON.stringify({ event: 'workspace_worker_started', interval_ms: workerConfig.intervalMs }));
-  await Promise.all([loop(provisionNext), loop(syncReadyWorkspaces)]);
-}
-main().catch((error) => { console.error(JSON.stringify({ event: 'workspace_worker_failed', type: error?.name ?? 'Error' })); process.exitCode = 1; });
+export const disconnectWorker = () => prisma.$disconnect();
