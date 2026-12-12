@@ -7,11 +7,12 @@
  * the browser through the /api proxy as /api/auth/*.
  */
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { config } from '../config/config';
+import { config, hostedOidcEnabled } from '../config/config';
+import { withHostedStaffLock } from '../repositories/hostedWorkspaceRepository';
 import * as userRepo from '../repositories/userRepository';
 import * as portalProfileRepo from '../repositories/userPortalProfileRepository';
 import { verifyPassword, hashPassword, MIN_PASSWORD_LENGTH } from '../services/auth/password';
-import { createSession, destroySession, SESSION_COOKIE } from '../services/auth/sessions';
+import { createSession, createStaffSessionToken, setSessionCookie, destroySession, SESSION_COOKIE } from '../services/auth/sessions';
 import { getAuthSettings, toLoginOptions, oidcRedirectUri } from '../services/auth/authConfig';
 import * as oidcService from '../services/auth/oidcService';
 import * as samlService from '../services/auth/samlService';
@@ -134,7 +135,11 @@ export async function authRoutes(server: FastifyInstance) {
   // Which login methods to render on the login screen.
   server.get('/auth/config', async (_req, reply) => {
     const settings = await getAuthSettings();
-    return reply.send(toLoginOptions(settings));
+    const options = toLoginOptions(settings);
+    const socialProviders = hostedOidcEnabled()
+      ? (['google', 'microsoft'] as const).filter((provider) => config.hostedOidcSocialProviders.includes(provider))
+      : [];
+    return reply.send(socialProviders.length ? { ...options, socialProviders } : options);
   });
 
   // Throttle credential-guessing on the password + MFA endpoints.
@@ -215,6 +220,7 @@ export async function authRoutes(server: FastifyInstance) {
 
   // Verify a TOTP (or recovery) code to finish a login for an enrolled user.
   server.post('/auth/mfa/verify', loginThrottle, async (req: FastifyRequest, reply: FastifyReply) => {
+    if (hostedOidcEnabled()) return reply.status(404).send();
     const { code } = (req.body ?? {}) as { code?: string };
     if (!code) return reply.status(400).send({ error: 'code required' });
 
@@ -238,6 +244,7 @@ export async function authRoutes(server: FastifyInstance) {
 
   // Begin enrollment: stage a secret and return the otpauth URL + QR image.
   server.post('/auth/mfa/setup', async (req: FastifyRequest, reply: FastifyReply) => {
+    if (hostedOidcEnabled()) return reply.status(404).send();
     const actor = await mfaActor(req);
     if (!actor) return reply.status(401).send({ error: 'Authentication required' });
 
@@ -256,6 +263,7 @@ export async function authRoutes(server: FastifyInstance) {
 
   // Confirm enrollment with a code; return one-time recovery codes.
   server.post('/auth/mfa/enable', async (req: FastifyRequest, reply: FastifyReply) => {
+    if (hostedOidcEnabled()) return reply.status(404).send();
     const { code } = (req.body ?? {}) as { code?: string };
     if (!code) return reply.status(400).send({ error: 'code required' });
 
@@ -279,6 +287,7 @@ export async function authRoutes(server: FastifyInstance) {
 
   // Disable own MFA (requires a live session; blocked when policy requires MFA).
   server.delete('/auth/mfa', async (req: FastifyRequest, reply: FastifyReply) => {
+    if (hostedOidcEnabled()) return reply.status(404).send();
     const sessionUser = await resolveSession(req.cookies?.[SESSION_COOKIE]);
     if (!sessionUser) return reply.status(401).send({ error: 'Authentication required' });
 
@@ -495,7 +504,7 @@ export async function authRoutes(server: FastifyInstance) {
 
   // ─── OIDC SSO ───────────────────────────────────────────────────────────────
   server.get('/auth/oidc/login', async (_req: FastifyRequest, reply: FastifyReply) => {
-    if (config.hostedWorkspaceId) return reply.status(404).send();
+    if (config.hostedWorkspaceId && !hostedOidcEnabled()) return reply.status(404).send();
     try {
       const { url, state, nonce, codeVerifier } = await oidcService.startLogin();
       reply.setCookie(OIDC_TX_COOKIE, JSON.stringify({ state, nonce, codeVerifier }), txCookieOptions(600));
@@ -506,7 +515,7 @@ export async function authRoutes(server: FastifyInstance) {
   });
 
   server.get('/auth/oidc/callback', async (req: FastifyRequest, reply: FastifyReply) => {
-    if (config.hostedWorkspaceId) return reply.status(404).send();
+    if (config.hostedWorkspaceId && !hostedOidcEnabled()) return reply.status(404).send();
     const raw = req.cookies?.[OIDC_TX_COOKIE];
     const unsigned = raw ? req.unsignCookie(raw) : { valid: false, value: null };
     if (!unsigned.valid || !unsigned.value) {
@@ -520,8 +529,33 @@ export async function authRoutes(server: FastifyInstance) {
       // Reconstruct the exact registered redirect URI + the incoming query.
       const currentUrl = new URL(oidcRedirectUri(settings));
       currentUrl.search = new URL(req.url, config.appBaseUrl).search;
+      if (hostedOidcEnabled() && currentUrl.searchParams.get('error') === 'access_denied' &&
+          currentUrl.searchParams.get('state') === checks.state) {
+        return reply.redirect(`${config.appBaseUrl}/?authError=cancelled`);
+      }
 
       const result = await oidcService.completeLogin(currentUrl.href, checks);
+      if (hostedOidcEnabled()) {
+        if (result.issuer !== config.hostedOwnerIssuer || result.acr !== config.hostedOidcRequiredAcr ||
+            !result.amr?.includes('mfa')) {
+          return reply.status(403).send({ error: 'This sign-in does not meet workspace requirements' });
+        }
+        const token = await withHostedStaffLock(async (db) => {
+          const user = await db.user.findUnique({
+            where: { authProvider_subject: { authProvider: 'oidc', subject: result.subject } },
+          });
+          if (!user?.isActive || user.role === 'admin') return null;
+          if (user.role === 'workspace_owner') {
+            const binding = await db.hostedWorkspace.findUnique({ where: { singleton: 1 } });
+            if (!binding || binding.ownerUserId !== user.id ||
+                binding.ownerIssuer !== result.issuer || binding.ownerSubject !== result.subject) return null;
+          }
+          return createStaffSessionToken(req, user.id, db);
+        });
+        if (!token) return reply.status(403).send({ error: 'This identity has no active workspace invitation' });
+        setSessionCookie(reply, token);
+        return reply.redirect(config.appBaseUrl);
+      }
       const user = await userRepo.upsertSso({
         provider: 'oidc',
         subject: result.subject,

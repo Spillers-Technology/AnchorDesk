@@ -20,7 +20,7 @@
 import { FastifyInstance, FastifyReply, FastifyRequest, preHandlerHookHandler } from 'fastify';
 import * as oidc from 'openid-client';
 import { UserRole } from '@prisma/client';
-import { config } from '../config/config';
+import { config, hostedOidcEnabled } from '../config/config';
 import { HOSTED_STAFF_LIMIT } from '../repositories/hostedWorkspaceRepository';
 import { resolveScopedSession, SESSION_COOKIE } from '../services/auth/sessions';
 import { getAuthSettings } from '../services/auth/authConfig';
@@ -245,7 +245,7 @@ export async function registerAuthHook(server: FastifyInstance) {
       if (sessionPrincipal?.kind === 'staff') {
         const user = toAuthUser(sessionPrincipal.user);
         if (config.hostedWorkspaceId &&
-            (user.authProvider !== 'local' || user.role === 'admin')) return unauthorized(request, reply);
+            (user.authProvider !== (hostedOidcEnabled() ? 'oidc' : 'local') || user.role === 'admin')) return unauthorized(request, reply);
         request.user = user;
         request.principal = { kind: 'staff', user };
         request.actorSub = sessionPrincipal.user.username;

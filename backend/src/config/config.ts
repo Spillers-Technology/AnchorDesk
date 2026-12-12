@@ -24,6 +24,9 @@ export const config = {
   hostedWorkspaceId: process.env.HOSTED_WORKSPACE_ID?.trim().toLowerCase() || null,
   hostedOwnerIssuer: process.env.HOSTED_WORKSPACE_OWNER_ISSUER || '',
   hostedOwnerSubject: process.env.HOSTED_WORKSPACE_OWNER_SUBJECT || '',
+  hostedOidcRequiredAcr: process.env.HOSTED_OIDC_REQUIRED_ACR || '',
+  hostedOidcDiscoveryUrl: process.env.HOSTED_OIDC_DISCOVERY_URL || '',
+  hostedOidcSocialProviders: (process.env.HOSTED_OIDC_SOCIAL_PROVIDERS || '').split(',').map((value) => value.trim()),
 
   // Database (required)
   databaseUrl: process.env.DATABASE_URL || '',
@@ -165,3 +168,7 @@ export const config = {
     apiToken: process.env.JIRA_API_TOKEN || '',
   },
 };
+
+export function hostedOidcEnabled(): boolean {
+  return !!(config.hostedWorkspaceId && config.oidcIssuerUrl);
+}

@@ -10,6 +10,7 @@
  */
 import * as oidc from 'openid-client';
 import { AuthSetting } from '@prisma/client';
+import { config, hostedOidcEnabled } from '../../config/config';
 import { getAuthSettings, oidcRedirectUri } from './authConfig';
 
 export interface OidcStart {
@@ -21,6 +22,9 @@ export interface OidcStart {
 }
 
 export interface OidcResult {
+  issuer: string;
+  acr?: string;
+  amr?: string[];
   subject: string;
   username: string;
   displayName?: string;
@@ -32,11 +36,27 @@ let configCache: { key: string; cfg: oidc.Configuration } | null = null;
 
 async function discover(s: AuthSetting): Promise<oidc.Configuration> {
   if (!s.oidcIssuerUrl || !s.oidcClientId) throw new Error('OIDC is not configured');
-  const key = `${s.oidcIssuerUrl}|${s.oidcClientId}`;
+  const hosted = hostedOidcEnabled();
+  const discoveryUrl = hosted && config.hostedOidcDiscoveryUrl ? config.hostedOidcDiscoveryUrl : s.oidcIssuerUrl;
+  const key = `${s.oidcIssuerUrl}|${s.oidcClientId}|${discoveryUrl}`;
   if (configCache?.key === key) return configCache.cfg;
 
   const auth = s.oidcClientSecret ? oidc.ClientSecretPost(s.oidcClientSecret) : oidc.None();
-  const cfg = await oidc.discovery(new URL(s.oidcIssuerUrl), s.oidcClientId, undefined, auth);
+  const cfg = await oidc.discovery(new URL(discoveryUrl), s.oidcClientId, undefined, auth);
+  if (hosted) {
+    const metadata = cfg.serverMetadata();
+    const issuerOrigin = new URL(s.oidcIssuerUrl).origin;
+    const sameOrigin = (uri: string | undefined) => {
+      if (!uri || !URL.canParse(uri)) return false;
+      const endpoint = new URL(uri);
+      return endpoint.origin === issuerOrigin && !endpoint.username && !endpoint.password && !endpoint.hash;
+    };
+    if (metadata.issuer !== s.oidcIssuerUrl ||
+        ![metadata.authorization_endpoint, metadata.token_endpoint, metadata.jwks_uri].every(sameOrigin)) {
+      throw new Error('Hosted OIDC metadata does not match the bound issuer origin');
+    }
+    oidc.enableNonRepudiationChecks(cfg);
+  }
   configCache = { key, cfg };
   return cfg;
 }
@@ -62,6 +82,7 @@ export async function startLogin(): Promise<OidcStart> {
     code_challenge_method: 'S256',
     state,
     nonce,
+    ...(hostedOidcEnabled() && { acr_values: config.hostedOidcRequiredAcr }),
   });
 
   return { url: url.href, state, nonce, codeVerifier };
@@ -82,10 +103,15 @@ export async function completeLogin(
   });
 
   const claims = tokens.claims();
-  if (!claims?.sub) throw new Error('OIDC response missing subject');
+  if (!claims?.sub || !claims.iss) throw new Error('OIDC response missing issuer or subject');
 
   const username = String(claims.preferred_username ?? claims.email ?? claims.sub);
   return {
+    issuer: claims.iss,
+    acr: typeof claims.acr === 'string' ? claims.acr : undefined,
+    amr: Array.isArray(claims.amr)
+      ? claims.amr.filter((method): method is string => typeof method === 'string')
+      : undefined,
     subject: String(claims.sub),
     username,
     displayName: typeof claims.name === 'string' ? claims.name : undefined,

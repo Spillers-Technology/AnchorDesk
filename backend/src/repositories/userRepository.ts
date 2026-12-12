@@ -8,7 +8,7 @@
 import { AuthProvider, Prisma, User, UserRole } from '@prisma/client';
 import { prisma } from '../db/prisma';
 import * as audit from './auditRepository';
-import { config } from '../config/config';
+import { config, hostedOidcEnabled } from '../config/config';
 import { assertStaffSeat, HOSTED_STAFF_LIMIT, withHostedStaffLock } from './hostedWorkspaceRepository';
 
 /** Whether an SSO identity's email is in the AUTH_ADMIN_EMAILS allowlist. */
@@ -22,6 +22,7 @@ export type PublicUser = Omit<User, 'passwordHash' | 'totpSecret' | 'totpRecover
   mfaEnabled: boolean;
   hostedWorkspace?: true;
   staffSeatLimit?: number;
+  hostedOidc?: true;
   attendedScreenView?: boolean;
 };
 
@@ -34,6 +35,7 @@ export function toPublic(u: User): PublicUser {
     ...(config.hostedWorkspaceId && {
       hostedWorkspace: true as const,
       staffSeatLimit: HOSTED_STAFF_LIMIT,
+      ...(hostedOidcEnabled() && { hostedOidc: true as const }),
       attendedScreenView: u.isActive && canHoldAttendedScreenView(u.role) && attendedScreenView === true,
     }),
   };
@@ -68,6 +70,7 @@ export interface CreateLocalInput {
 
 export async function createLocal(input: CreateLocalInput, actor: string): Promise<User> {
   if (config.hostedWorkspaceId) {
+    if (hostedOidcEnabled()) throw new HostedStaffValidationError('Use a verified OIDC invitation');
     if (input.role && input.role !== 'technician' && input.role !== 'readonly') {
       throw new HostedStaffValidationError('Only technician and read-only staff accounts can be added');
     }
@@ -77,6 +80,36 @@ export async function createLocal(input: CreateLocalInput, actor: string): Promi
     });
   }
   return insertLocal(input, actor, prisma);
+}
+
+export function inviteHostedOidcStaff(
+  input: Omit<CreateLocalInput, 'passwordHash'> & { subject: string },
+  actor: string,
+): Promise<User> {
+  if (!hostedOidcEnabled() || (input.role && input.role !== 'technician' && input.role !== 'readonly')) {
+    throw new HostedStaffValidationError('Invalid hosted staff invitation');
+  }
+  return withHostedStaffLock(async (db) => {
+    await assertStaffSeat(db);
+    const user = await db.user.create({
+      data: {
+        authProvider: 'oidc',
+        subject: input.subject,
+        username: input.username.trim().toLowerCase(),
+        displayName: input.displayName?.trim() || input.username,
+        email: input.email?.trim().toLowerCase() || null,
+        role: input.role ?? 'technician',
+      },
+    });
+    await audit.record({
+      entityType: 'user',
+      entityId: user.id,
+      action: 'create',
+      changedBy: actor,
+      newValue: { username: user.username, role: user.role, authProvider: 'oidc' },
+    }, db);
+    return user;
+  });
 }
 
 async function insertLocal(input: CreateLocalInput, actor: string, db: Prisma.TransactionClient): Promise<User> {
@@ -178,7 +211,12 @@ async function updateUser(id: number, input: UpdateUserInput, actor: string, db:
     if (before.role === 'workspace_owner' && (input.role !== undefined || input.isActive === false)) {
       throw new HostedStaffValidationError('The workspace owner must remain active');
     }
-    if (!before.isActive && input.isActive === true) await assertStaffSeat(db);
+    if (!before.isActive && input.isActive === true) {
+      if (hostedOidcEnabled() && before.authProvider !== 'oidc') {
+        throw new HostedStaffValidationError('Invite this person using their verified OIDC subject');
+      }
+      await assertStaffSeat(db);
+    }
 
     const eligible = (input.isActive ?? before.isActive) && canHoldAttendedScreenView(input.role ?? before.role);
     if (input.attendedScreenView === true && !eligible) {

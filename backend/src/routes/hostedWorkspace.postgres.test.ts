@@ -1,9 +1,10 @@
-import Fastify from 'fastify';
+import Fastify, { FastifyReply } from 'fastify';
 import { config } from '../config/config';
 import { prisma } from '../db/prisma';
 import { registerAuthHook } from '../middleware/auth';
 import { bootstrapHostedWorkspace, HOSTED_STAFF_LIMIT } from '../repositories/hostedWorkspaceRepository';
 import * as userRepo from '../repositories/userRepository';
+import * as oidcService from '../services/auth/oidcService';
 import { generateSessionToken, hashSessionToken, SESSION_COOKIE } from '../services/auth/sessions';
 import { adminRoutes } from './admin';
 import { authRoutes } from './auth';
@@ -13,6 +14,9 @@ import { userRoutes } from './users';
 
 // Hosted local staging never contacts the external OIDC provider.
 jest.mock('openid-client', () => ({}));
+jest.mock('../services/auth/oidcService', () => ({ completeLogin: jest.fn() }));
+const oidcClaims = jest.mocked(oidcService.completeLogin);
+const SIMULATED_SIGNED_TX = 'test-signed-transaction';
 
 const suite = process.env.ANCHORDESK_POSTGRES_INTEGRATION === '1' ? describe : describe.skip;
 const WORKSPACE = '98568efa-2152-4b93-a7cb-b0e198dff36f';
@@ -62,11 +66,24 @@ suite('isolated hosted workspace', () => {
       data: { id: WORKSPACE, ownerUserId: owner.id, ownerIssuer: config.hostedOwnerIssuer, ownerSubject: config.hostedOwnerSubject },
     });
     ownerCookie = await session(owner.id);
-    // Fastify's cookie plugin loads an ESM dependency dynamically. Provision an
-    // opaque cookie for the real session lookup without loading that plugin in Jest.
+    // Keep provider and cookie verification boundaries stubbed while the
+    // route, session lookup, RBAC and seat mutations use real PostgreSQL.
     app.addHook('onRequest', async (request) => {
       const match = /(?:^|; )mt_session=([a-f0-9]+)(?:;|$)/.exec(request.headers.cookie ?? '');
       request.cookies = match ? { [SESSION_COOKIE]: match[1] } : {};
+    });
+    app.addHook('onRequest', async (request) => {
+      if (request.headers['x-test-oidc-tx'] === SIMULATED_SIGNED_TX) {
+        request.cookies.mt_oidc_tx = SIMULATED_SIGNED_TX;
+      }
+    });
+    app.decorateRequest('unsignCookie', (value: string) =>
+      value === SIMULATED_SIGNED_TX
+        ? { valid: true, renew: false, value: JSON.stringify({ state: 'state', nonce: 'nonce', codeVerifier: 'verifier' }) }
+        : { valid: false, renew: false, value: null });
+    app.decorateReply('clearCookie', function (this: FastifyReply) { return this; });
+    app.decorateReply('setCookie', function (this: FastifyReply, name: string, value: string) {
+      return this.header('set-cookie', name + '=' + value);
     });
     await registerAuthHook(app);
     await app.register(userRoutes);
@@ -172,4 +189,73 @@ suite('isolated hosted workspace', () => {
     expect((await add('replacement')).statusCode).toBe(201);
     expect(await prisma.user.count({ where: { isActive: true } })).toBe(HOSTED_STAFF_LIMIT);
   }, 30_000);
+  it('issues OIDC sessions only for exact approved identities with the required assurance', async () => {
+    const issuer = config.hostedOwnerIssuer;
+    const acr = 'mfa';
+    const correct = { issuer, acr, amr: ['pwd', 'mfa'], subject: config.hostedOwnerSubject, username: 'new-username', email: 'owner@example.test' };
+    Object.assign(config, {
+      oidcIssuerUrl: issuer,
+      oidcClientId: 'test-hosted-client',
+      oidcClientSecret: 'test-hosted-secret',
+      hostedOidcRequiredAcr: acr,
+    });
+    // CI shares one scratch schema. Touch only this fixture rather than
+    // converting the other suites' local staff rows.
+    await prisma.user.update({ where: { id: ownerId }, data: { authProvider: 'oidc', subject: correct.subject } });
+    await prisma.session.deleteMany({ where: { userId: ownerId } });
+    const callback = (claims: oidcService.OidcResult) => {
+      oidcClaims.mockResolvedValueOnce(claims);
+      return app.inject({
+        url: '/auth/oidc/callback?code=simulated&state=state',
+        headers: { 'x-test-oidc-tx': SIMULATED_SIGNED_TX },
+      });
+    };
+    const userCount = await prisma.user.count();
+    for (const claims of [
+      { ...correct, subject: 'UnapprovedSubject' },
+      { ...correct, issuer: issuer.slice(0, -1) },
+      { ...correct, acr: undefined },
+      { ...correct, amr: undefined },
+      { ...correct, amr: ['pwd'] },
+    ]) {
+      const response = await callback(claims);
+      expect(response.statusCode).toBe(403);
+      expect(response.headers['set-cookie']).toBeUndefined();
+    }
+    expect(await prisma.user.count()).toBe(userCount);
+    expect(await prisma.session.count({ where: { userId: ownerId } })).toBe(0);
+    expect((await app.inject({ url: '/auth/config' })).json()).toEqual({ local: false, oidc: true, saml: false });
+
+    config.hostedOidcSocialProviders = ['google', 'unknown', 'microsoft'];
+    expect((await app.inject({ url: '/auth/config' })).json().socialProviders).toEqual(['google', 'microsoft']);
+    const cancelled = await app.inject({
+      url: '/auth/oidc/callback?error=access_denied&state=state',
+      headers: { 'x-test-oidc-tx': SIMULATED_SIGNED_TX },
+    });
+    expect(cancelled.headers.location).toBe(config.appBaseUrl + '/?authError=cancelled');
+    expect(cancelled.headers['set-cookie']).toBeUndefined();
+    expect(await prisma.session.count({ where: { userId: ownerId } })).toBe(0);
+
+    const owner = await callback(correct);
+    expect(owner.statusCode).toBe(302);
+    expect(await prisma.session.count({ where: { userId: ownerId } })).toBe(1);
+    ownerCookie = { [SESSION_COOKIE]: String(owner.headers['set-cookie']).split('=')[1] };
+
+    const holder = await prisma.user.findUniqueOrThrow({ where: { username: PREFIX + 'occupant-1' } });
+    expect((await update(holder.id, { isActive: false })).statusCode).toBe(200);
+    const invited = await app.inject({
+      method: 'POST', url: '/users', cookies: ownerCookie,
+      payload: { username: PREFIX + 'guest', email: 'guest@example.test', oidcSubject: 'InvitedStaff' },
+    });
+    expect(invited.statusCode).toBe(201);
+    expect(invited.json()).toMatchObject({ role: 'technician', authProvider: 'oidc', attendedScreenView: false });
+    const id = invited.json().id as number;
+    expect((await callback({ ...correct, subject: 'invitedStaff' })).statusCode).toBe(403);
+    expect((await callback({ ...correct, subject: 'InvitedStaff' })).statusCode).toBe(302);
+    expect(await prisma.session.count({ where: { userId: id } })).toBe(1);
+    expect((await update(id, { isActive: false })).statusCode).toBe(200);
+    expect((await callback({ ...correct, subject: 'InvitedStaff' })).statusCode).toBe(403);
+    expect(await prisma.session.count({ where: { userId: id } })).toBe(0);
+  }, 30_000);
+
 });

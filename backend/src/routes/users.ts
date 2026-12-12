@@ -7,8 +7,8 @@
  */
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { UserRole } from '@prisma/client';
-import { config } from '../config/config';
-import { HostedStaffLimitError } from '../repositories/hostedWorkspaceRepository';
+import { config, hostedOidcEnabled } from '../config/config';
+import { HostedStaffLimitError, isOidcSubject } from '../repositories/hostedWorkspaceRepository';
 import { hasPrismaCode } from '../util/prismaErrors';
 import { requireRole } from '../middleware/auth';
 import * as userRepo from '../repositories/userRepository';
@@ -51,39 +51,44 @@ export async function userRoutes(server: FastifyInstance) {
     const body = (req.body ?? {}) as {
       username?: string;
       password?: string;
+      oidcSubject?: string;
       displayName?: string;
       email?: string;
       role?: string;
     };
-    if (!body.username || !body.password) {
+    const inviteOidc = hostedOidcEnabled();
+    if (!body.username || (!inviteOidc && !body.password)) {
       return reply.status(400).send({ error: 'username and password are required' });
     }
     if (body.role && !isRole(body.role)) return reply.status(400).send({ error: 'invalid role' });
     if (hosted && (
       typeof body.username !== 'string' || !body.username.trim() ||
-      typeof body.password !== 'string' || typeof body.email !== 'string' ||
+      (!inviteOidc && typeof body.password !== 'string') || typeof body.email !== 'string' ||
       !/^[^@\s]+@[^@\s]+$/.test(body.email.trim())
-    )) return reply.status(400).send({ error: 'Provide a username, an email address and a password for each person' });
+    )) return reply.status(400).send({ error: 'Provide a username and email address for each person' });
+    if (inviteOidc && (!isOidcSubject(body.oidcSubject) || body.password !== undefined)) {
+      return reply.status(400).send({ error: 'Provide the exact verified OIDC subject for this staff invitation' });
+    }
 
     const existing = await userRepo.findLocalByUsername(body.username);
     if (existing) return reply.status(409).send({ error: 'username already exists' });
 
     try {
-      const passwordHash = await hashPassword(body.password);
-      const user = await userRepo.createLocal(
-        {
-          username: body.username,
-          passwordHash,
-          displayName: body.displayName,
-          email: body.email,
-          role: isRole(body.role) ? body.role : 'technician',
-        },
-        req.actorSub
-      );
+      const staff = {
+        username: body.username,
+        displayName: body.displayName,
+        email: body.email,
+        role: isRole(body.role) ? body.role : 'technician' as const,
+      };
+      const user = inviteOidc
+        ? await userRepo.inviteHostedOidcStaff({ ...staff, subject: body.oidcSubject! }, req.actorSub)
+        : await userRepo.createLocal({ ...staff, passwordHash: await hashPassword(body.password!) }, req.actorSub);
       return reply.status(201).send(userRepo.toPublic(user));
     } catch (err) {
       if (err instanceof HostedStaffLimitError) return reply.status(409).send({ error: err.message });
-      if (hosted && hasPrismaCode(err, 'P2002')) return reply.status(409).send({ error: 'username already exists' });
+      if (hosted && hasPrismaCode(err, 'P2002')) {
+        return reply.status(409).send({ error: inviteOidc ? 'Username or OIDC subject is already assigned' : 'username already exists' });
+      }
       return reply.status(400).send({ error: (err as Error).message });
     }
   });
@@ -139,6 +144,7 @@ export async function userRoutes(server: FastifyInstance) {
     '/users/:id/password',
     staffManager,
     async (req, reply) => {
+      if (hostedOidcEnabled()) return reply.status(404).send();
       const id = parseInt(req.params.id, 10);
       const { password } = (req.body ?? {}) as { password?: string };
       if (!password) return reply.status(400).send({ error: 'password required' });
