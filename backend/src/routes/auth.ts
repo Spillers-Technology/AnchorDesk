@@ -8,7 +8,8 @@
  */
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { config, hostedOidcEnabled } from '../config/config';
-import { withHostedStaffLock } from '../repositories/hostedWorkspaceRepository';
+import { lookupInvitationHash, redeemStaffInvitation } from '../repositories/hostedStaffInvitationRepository';
+import { HostedStaffLimitError, withHostedStaffLock } from '../repositories/hostedWorkspaceRepository';
 import * as userRepo from '../repositories/userRepository';
 import * as portalProfileRepo from '../repositories/userPortalProfileRepository';
 import { verifyPassword, hashPassword, MIN_PASSWORD_LENGTH } from '../services/auth/password';
@@ -27,6 +28,7 @@ import {
   portalProfileAvatarUrl,
   verifiesPortalProfileAvatarToken,
 } from '../services/portalProfileAvatar';
+import { hasPrismaCode } from '../util/prismaErrors';
 import { getPortal } from '../services/settingsService';
 
 const OIDC_TX_COOKIE = 'mt_oidc_tx';
@@ -514,6 +516,18 @@ export async function authRoutes(server: FastifyInstance) {
     }
   });
 
+  server.post('/auth/oidc/invite', loginThrottle, async (req, reply) => {
+    if (!hostedOidcEnabled()) return reply.status(404).send();
+    const { token } = (req.body ?? {}) as { token?: unknown };
+    const inviteHash = await lookupInvitationHash(token);
+    if (!inviteHash) return reply.status(403).send({ error: 'This staff invitation is unavailable' });
+
+    const { url, state, nonce, codeVerifier } = await oidcService.startLogin();
+    reply.setCookie(OIDC_TX_COOKIE, JSON.stringify({ state, nonce, codeVerifier, inviteHash }), txCookieOptions(600));
+    reply.header('cache-control', 'no-store');
+    return { url };
+  });
+
   server.get('/auth/oidc/callback', async (req: FastifyRequest, reply: FastifyReply) => {
     if (config.hostedWorkspaceId && !hostedOidcEnabled()) return reply.status(404).send();
     const raw = req.cookies?.[OIDC_TX_COOKIE];
@@ -524,14 +538,14 @@ export async function authRoutes(server: FastifyInstance) {
     reply.clearCookie(OIDC_TX_COOKIE, { path: '/' });
 
     try {
-      const checks = JSON.parse(unsigned.value) as { state: string; nonce: string; codeVerifier: string };
+      const checks = JSON.parse(unsigned.value) as { state: string; nonce: string; codeVerifier: string; inviteHash?: string };
       const settings = await getAuthSettings();
       // Reconstruct the exact registered redirect URI + the incoming query.
       const currentUrl = new URL(oidcRedirectUri(settings));
       currentUrl.search = new URL(req.url, config.appBaseUrl).search;
       if (hostedOidcEnabled() && currentUrl.searchParams.get('error') === 'access_denied' &&
           currentUrl.searchParams.get('state') === checks.state) {
-        return reply.redirect(`${config.appBaseUrl}/?authError=cancelled`);
+        return reply.redirect(`${config.appBaseUrl}/?authError=${checks.inviteHash ? 'invite-cancelled' : 'cancelled'}`);
       }
 
       const result = await oidcService.completeLogin(currentUrl.href, checks);
@@ -541,6 +555,10 @@ export async function authRoutes(server: FastifyInstance) {
           return reply.status(403).send({ error: 'This sign-in does not meet workspace requirements' });
         }
         const token = await withHostedStaffLock(async (db) => {
+          if (checks.inviteHash) {
+            const invited = await redeemStaffInvitation(db, checks.inviteHash, result);
+            return invited ? createStaffSessionToken(req, invited.id, db) : null;
+          }
           const user = await db.user.findUnique({
             where: { authProvider_subject: { authProvider: 'oidc', subject: result.subject } },
           });
@@ -568,6 +586,10 @@ export async function authRoutes(server: FastifyInstance) {
       await createSession(reply, req, user);
       return reply.redirect(config.appBaseUrl);
     } catch (err) {
+      if (err instanceof HostedStaffLimitError) return reply.status(409).send({ error: err.message });
+      if (hostedOidcEnabled() && hasPrismaCode(err, 'P2002')) {
+        return reply.status(409).send({ error: 'This staff identity or username already exists. Ask your workspace owner.' });
+      }
       req.log.warn({ err }, 'OIDC callback failed');
       return reply.redirect(`${config.appBaseUrl}/?authError=oidc`);
     }

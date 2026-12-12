@@ -18,6 +18,7 @@ type Step = "credentials" | "mfa" | "enroll";
 
 /** Full-screen login. Drives local + MFA (verify/enroll) + SSO redirects. */
 export default function LoginView({ onAuthenticated }: { onAuthenticated: (u: api.AuthUser) => void }) {
+  const [staffInvite] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("staff-invite"));
   const [opts, setOpts] = useState<api.LoginOptions | null>(null);
   const [step, setStep] = useState<Step>("credentials");
   const [username, setUsername] = useState("");
@@ -39,9 +40,14 @@ export default function LoginView({ onAuthenticated }: { onAuthenticated: (u: ap
     // Surface an SSO callback error passed back as ?authError=...
     const p = new URLSearchParams(window.location.search);
     const authError = p.get("authError");
-    if (authError === "cancelled") setError("Sign-in was cancelled. You can start again when ready.");
+    if (authError === "invite-cancelled") setError("Sign-in was cancelled. Reopen your invitation to try again.");
+    else if (authError === "cancelled") setError("Sign-in was cancelled. You can start again when ready.");
     else if (authError) setError("Single sign-on failed. Please try again.");
   }, []);
+
+  useEffect(() => {
+    if (staffInvite) window.history.replaceState({}, "", window.location.pathname + window.location.search);
+  }, [staffInvite]);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -119,6 +125,7 @@ export default function LoginView({ onAuthenticated }: { onAuthenticated: (u: ap
               color: "text.secondary"
             }}>Local-first ticketing</Typography>
           </Stack>
+          {staffInvite && opts.oidc && <Alert severity="info" sx={{ mb: 2 }}>Use the account with the email address that received this staff invitation.</Alert>}
           {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
 
           {setupNeeded && opts.local ? (
@@ -180,10 +187,17 @@ export default function LoginView({ onAuthenticated }: { onAuthenticated: (u: ap
               )}
               {(opts.oidc || opts.saml) && opts.local && <Divider>or</Divider>}
               {opts.oidc && (
-                <Button variant="outlined" href="/api/auth/oidc/login">
+                <Button
+                  variant="outlined"
+                  href={staffInvite ? undefined : "/api/auth/oidc/login"}
+                  disabled={busy}
+                  onClick={staffInvite ? () => void run(async () => {
+                    window.location.assign((await api.startStaffInvitation(staffInvite)).url);
+                  }) : undefined}
+                >
                   {opts.socialProviders?.length
                     ? `Continue with ${opts.socialProviders.map((p) => p === "google" ? "Google" : "Microsoft").join(" or ")}`
-                    : "Sign in with SSO (OIDC)"}
+                    : staffInvite ? "Accept invitation with single sign-on" : "Sign in with SSO (OIDC)"}
                 </Button>
               )}
               {opts.saml && (

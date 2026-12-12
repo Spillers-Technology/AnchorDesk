@@ -119,6 +119,10 @@ export function getAuthConfig() {
   return request<LoginOptions>("/auth/config");
 }
 
+export function startStaffInvitation(token: string) {
+  return request<{ url: string }>("/auth/oidc/invite", { method: "POST", body: JSON.stringify({ token }) });
+}
+
 export interface LoginResult {
   user?: AuthUser;
   mfaRequired?: boolean;
@@ -368,6 +372,27 @@ export function updateSavedView(id: number, data: Partial<SavedViewInput>) {
 }
 export function deleteSavedView(id: number) {
   return request<void>(`/views/${id}`, { method: "DELETE" });
+}
+
+export interface StaffInvitation {
+  id: string;
+  username: string;
+  displayName: string;
+  email: string;
+  role: string;
+  expiresAt: string;
+}
+
+export function listStaffInvitations() {
+  return request<StaffInvitation[]>("/users/invitations");
+}
+
+export function issueStaffInvitation(data: { username: string; displayName: string; email: string; role: string }) {
+  return request<StaffInvitation & { url: string }>("/users/invitations", { method: "POST", body: JSON.stringify(data) });
+}
+
+export function cancelStaffInvitation(id: string) {
+  return request<void>(`/users/invitations/${id}`, { method: "DELETE" });
 }
 
 export function createUser(data: {

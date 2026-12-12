@@ -32,6 +32,7 @@ import { portalAuthRoutes } from './routes/portalAuth';
 import { portalRegistrationRoutes } from './routes/portalRegistration';
 import { portalRoutes } from './routes/portal';
 import { apiTokenRoutes } from './routes/apiTokens';
+import { hostedStaffInvitationRoutes } from './routes/hostedStaffInvitations';
 import { userRoutes } from './routes/users';
 import { integrationRoutes } from './routes/integrations';
 import { uiSettingsRoutes } from './routes/uiSettings';
@@ -121,6 +122,7 @@ async function start() {
   server.register(portalRoutes);
   // Local user management is available to the hosted workspace owner.
   server.register(userRoutes);
+  server.register(hostedStaffInvitationRoutes);
   server.register(hostedSupportGrantFeedRoutes);
   // Interface preferences (read by all authed users; written by admins).
   server.register(uiSettingsRoutes);
