@@ -123,6 +123,10 @@ export function startStaffInvitation(token: string) {
   return request<{ url: string }>("/auth/oidc/invite", { method: "POST", body: JSON.stringify({ token }) });
 }
 
+export function verifyStaffInvitationEmail(token: string) {
+  return request<{ user: AuthUser }>("/auth/oidc/invite/email-proof", { method: "POST", body: JSON.stringify({ token }) });
+}
+
 export interface LoginResult {
   user?: AuthUser;
   mfaRequired?: boolean;

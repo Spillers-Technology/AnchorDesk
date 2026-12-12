@@ -19,6 +19,8 @@ type Step = "credentials" | "mfa" | "enroll";
 /** Full-screen login. Drives local + MFA (verify/enroll) + SSO redirects. */
 export default function LoginView({ onAuthenticated }: { onAuthenticated: (u: api.AuthUser) => void }) {
   const [staffInvite] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("staff-invite"));
+  const [staffProof] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("staff-proof"));
+  const [awaitingStaffEmail] = useState(() => new URLSearchParams(window.location.search).get("authError") === "invite-email-required");
   const [opts, setOpts] = useState<api.LoginOptions | null>(null);
   const [step, setStep] = useState<Step>("credentials");
   const [username, setUsername] = useState("");
@@ -42,12 +44,12 @@ export default function LoginView({ onAuthenticated }: { onAuthenticated: (u: ap
     const authError = p.get("authError");
     if (authError === "invite-cancelled") setError("Sign-in was cancelled. Reopen your invitation to try again.");
     else if (authError === "cancelled") setError("Sign-in was cancelled. You can start again when ready.");
-    else if (authError) setError("Single sign-on failed. Please try again.");
+    else if (authError && authError !== "invite-email-required") setError("Single sign-on failed. Please try again.");
   }, []);
 
   useEffect(() => {
-    if (staffInvite) window.history.replaceState({}, "", window.location.pathname + window.location.search);
-  }, [staffInvite]);
+    if (staffInvite || staffProof) window.history.replaceState({}, "", window.location.pathname + window.location.search);
+  }, [staffInvite, staffProof]);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -125,10 +127,18 @@ export default function LoginView({ onAuthenticated }: { onAuthenticated: (u: ap
               color: "text.secondary"
             }}>Local-first ticketing</Typography>
           </Stack>
+          {awaitingStaffEmail && !staffProof && (
+            <Alert severity="info" sx={{ mb: 2 }}>Check the email address that received the invitation. Open the verification link in this browser within 10 minutes.</Alert>
+          )}
           {staffInvite && opts.oidc && <Alert severity="info" sx={{ mb: 2 }}>Use the account with the email address that received this staff invitation.</Alert>}
           {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
 
-          {setupNeeded && opts.local ? (
+          {staffProof && opts.oidc ? (
+            <Button variant="contained" fullWidth disabled={busy} onClick={() => void run(async () => {
+              await api.verifyStaffInvitationEmail(staffProof);
+              onAuthenticated((await api.getMe()).user);
+            })}>Verify email and join workspace</Button>
+          ) : setupNeeded && opts.local ? (
             <Stack spacing={2}>
               <Alert severity="info">
                 <strong>Welcome aboard.</strong> No accounts exist yet — create the first administrator

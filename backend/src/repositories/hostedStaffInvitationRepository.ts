@@ -1,4 +1,4 @@
-import { Prisma, User } from '@prisma/client';
+import { HostedStaffInvitation, Prisma, User } from '@prisma/client';
 import { prisma } from '../db/prisma';
 import { assertStaffSeat, isOidcSubject, withHostedStaffLock } from './hostedWorkspaceRepository';
 import { createHostedOidcStaff } from './userRepository';
@@ -7,6 +7,8 @@ import { normalizePortalEmail } from '../services/auth/portalMagicLinks';
 import type { OidcResult } from '../services/auth/oidcService';
 
 const TOKEN = /^adi_[a-f0-9]{64}$/;
+export const STAFF_EMAIL_PROOF_TTL_SECONDS = 600;
+const PROOF = /^adv_[a-f0-9]{64}$/;
 const INVITE_TTL_MS = 48 * 60 * 60 * 1000;
 const publicFields = { id: true, email: true, username: true, displayName: true, role: true, expiresAt: true } as const;
 const available = () => ({ redeemedAt: null, cancelledAt: null, expiresAt: { gt: new Date() } });
@@ -55,22 +57,72 @@ export async function redeemStaffInvitation(
   const email = normalizePortalEmail(identity.email);
   if (!identity.emailVerified || !email || !isOidcSubject(identity.subject)) return null;
   const invitation = await db.hostedStaffInvitation.findFirst({ where: { tokenHash, email, ...available() } });
-  if (!invitation || (invitation.role !== 'technician' && invitation.role !== 'readonly')) return null;
+  return invitation ? claimInvitation(db, invitation, identity.subject) : null;
+}
 
-  const existing = await db.user.findUnique({
-    where: { authProvider_subject: { authProvider: 'oidc', subject: identity.subject } },
-    select: { id: true },
+export function issueInvitationEmailProof(tokenHash: string, subject: string) {
+  return withHostedStaffLock(async (db) => {
+    if (!isOidcSubject(subject) || await hasStaffIdentity(db, subject)) return null;
+    const now = new Date();
+    const invitation = await db.hostedStaffInvitation.findFirst({
+      where: {
+        tokenHash, ...available(), emailProofAttempts: { lt: 3 },
+        OR: [{ emailProofExpiresAt: null }, { emailProofExpiresAt: { lte: now } }],
+      },
+    });
+    if (!invitation) return null;
+    const token = 'adv_' + generateSessionToken();
+    const hash = hashSessionToken(token);
+    await db.hostedStaffInvitation.update({
+      where: { id: invitation.id },
+      data: {
+        emailProofHash: hash, emailProofSubject: subject,
+        emailProofExpiresAt: new Date(now.getTime() + STAFF_EMAIL_PROOF_TTL_SECONDS * 1000),
+        emailProofAttempts: { increment: 1 },
+      },
+    });
+    return { token, hash, email: invitation.email, id: invitation.id };
   });
+}
+
+export function invalidateInvitationEmailProof(id: string, hash: string) {
+  return prisma.hostedStaffInvitation.updateMany({
+    where: { id, emailProofHash: hash },
+    data: { emailProofHash: null, emailProofSubject: null, emailProofExpiresAt: null },
+  });
+}
+
+export async function redeemInvitationEmailProof(
+  db: Prisma.TransactionClient, input: { inviteHash: string; subject: string; token: unknown },
+): Promise<User | null> {
+  if (typeof input.token !== 'string' || !PROOF.test(input.token) || !isOidcSubject(input.subject)) return null;
+  const invitation = await db.hostedStaffInvitation.findFirst({
+    where: {
+      tokenHash: input.inviteHash, ...available(), emailProofHash: hashSessionToken(input.token),
+      emailProofSubject: input.subject, emailProofExpiresAt: { gt: new Date() },
+    },
+  });
+  return invitation ? claimInvitation(db, invitation, input.subject) : null;
+}
+
+function hasStaffIdentity(db: Prisma.TransactionClient, subject: string) {
+  return db.user.findUnique({ where: { authProvider_subject: { authProvider: 'oidc', subject } }, select: { id: true } });
+}
+
+async function claimInvitation(db: Prisma.TransactionClient, invitation: HostedStaffInvitation, subject: string) {
+  if (invitation.role !== 'technician' && invitation.role !== 'readonly') return null;
+  const existing = await hasStaffIdentity(db, subject);
   if (existing) return null;
 
   await assertStaffSeat(db);
   const consumed = await db.hostedStaffInvitation.updateMany({
-    where: { id: invitation.id, ...available() }, data: { redeemedAt: new Date() },
+    where: { id: invitation.id, ...available() },
+    data: { redeemedAt: new Date(), emailProofHash: null, emailProofSubject: null, emailProofExpiresAt: null },
   });
   if (!consumed.count) return null;
 
   return createHostedOidcStaff(db, {
     username: invitation.username, displayName: invitation.displayName,
-    email, role: invitation.role, subject: identity.subject,
+    email: invitation.email, role: invitation.role, subject,
   }, 'workspace-owner:' + invitation.issuedBy + ' (invite)');
 }

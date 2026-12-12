@@ -26,6 +26,7 @@ export const config = {
   hostedOwnerSubject: process.env.HOSTED_WORKSPACE_OWNER_SUBJECT || '',
   hostedOidcRequiredAcr: process.env.HOSTED_OIDC_REQUIRED_ACR || '',
   hostedSupportGrantReadToken: process.env.HOSTED_SUPPORT_GRANT_READ_TOKEN || '',
+  hostedStaffInviteEmailEnabled: process.env.HOSTED_STAFF_INVITE_EMAIL_ENABLED === 'true',
   hostedOidcDiscoveryUrl: process.env.HOSTED_OIDC_DISCOVERY_URL || '',
   hostedOidcSocialProviders: (process.env.HOSTED_OIDC_SOCIAL_PROVIDERS || '').split(',').map((value) => value.trim()),
 

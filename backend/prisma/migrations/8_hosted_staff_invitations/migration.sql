@@ -10,6 +10,10 @@ CREATE TABLE "hosted_staff_invitations" (
     "expires_at" TIMESTAMP(3) NOT NULL,
     "redeemed_at" TIMESTAMP(3),
     "cancelled_at" TIMESTAMP(3),
+    "email_proof_hash" VARCHAR(64),
+    "email_proof_subject" VARCHAR(255),
+    "email_proof_expires_at" TIMESTAMP(3),
+    "email_proof_attempts" INTEGER NOT NULL DEFAULT 0,
 
     CONSTRAINT "hosted_staff_invitations_pkey" PRIMARY KEY ("id")
 );

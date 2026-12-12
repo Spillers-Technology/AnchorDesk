@@ -212,6 +212,10 @@ model HostedStaffInvitation {
   expiresAt   DateTime  @map("expires_at")
   redeemedAt  DateTime? @map("redeemed_at")
   cancelledAt DateTime? @map("cancelled_at")
+  emailProofHash String? @map("email_proof_hash") @db.VarChar(64)
+  emailProofSubject String? @map("email_proof_subject") @db.VarChar(255)
+  emailProofExpiresAt DateTime? @map("email_proof_expires_at")
+  emailProofAttempts Int @default(0) @map("email_proof_attempts")
 
   @@index([expiresAt])
   @@map("hosted_staff_invitations")

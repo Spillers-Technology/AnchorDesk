@@ -5,6 +5,7 @@ import { registerAuthHook } from '../middleware/auth';
 import { bootstrapHostedWorkspace, HOSTED_STAFF_LIMIT } from '../repositories/hostedWorkspaceRepository';
 import * as userRepo from '../repositories/userRepository';
 import * as oidcService from '../services/auth/oidcService';
+import { mailTransport } from '../services/mail/SmtpMailTransport';
 import { generateSessionToken, hashSessionToken, SESSION_COOKIE } from '../services/auth/sessions';
 import { adminRoutes } from './admin';
 import { authRoutes } from './auth';
@@ -86,6 +87,8 @@ suite('isolated hosted workspace', () => {
     app.addHook('onRequest', async (request) => {
       const transaction = request.headers['x-test-oidc-tx'];
       if (typeof transaction === 'string') request.cookies.mt_oidc_tx = transaction;
+      const emailProof = request.headers['x-test-staff-email-tx'];
+      if (typeof emailProof === 'string') request.cookies.mt_staff_email_tx = emailProof;
     });
     app.decorateRequest('unsignCookie', (value: string) =>
       value === SIMULATED_SIGNED_TX
@@ -96,7 +99,7 @@ suite('isolated hosted workspace', () => {
     app.decorateReply('clearCookie', function (this: FastifyReply) { return this; });
     app.decorateReply('setCookie', function (this: FastifyReply, name: string, value: string) {
       const encoded = encodeURIComponent(value);
-      if (name === 'mt_oidc_tx') issuedTransactions.add(encoded);
+      if (name === 'mt_oidc_tx' || name === 'mt_staff_email_tx') issuedTransactions.add(encoded);
       return this.header('set-cookie', name + '=' + encoded);
     });
     await registerAuthHook(app);
@@ -396,6 +399,68 @@ suite('isolated hosted workspace', () => {
     expect((await prisma.user.findUniqueOrThrow({
       where: { authProvider_subject: { authProvider: 'oidc', subject: identity.subject } },
     })).email).toBe('owner@example.test');
+  }, 30_000);
+
+  it('sends a one-use challenge only to the stored recipient and requires the original signed-in browser', async () => {
+    config.hostedStaffInviteEmailEnabled = true;
+    const active = await prisma.user.findFirstOrThrow({
+      where: { username: { startsWith: PREFIX + 'invited-' }, isActive: true },
+    });
+    expect((await update(active.id, { isActive: false })).statusCode).toBe(200);
+    const rooms = await prisma.user.count({ where: { isActive: true } });
+    const issue = await app.inject({
+      method: 'POST', url: '/users/invitations', cookies: ownerCookie,
+      payload: { username: PREFIX + 'email-proof', email: 'invited@example.test', role: 'technician' },
+    });
+    expect(issue.statusCode).toBe(201);
+    const start = await app.inject({
+      method: 'POST', url: '/auth/oidc/invite',
+      payload: { token: new URLSearchParams(new URL(issue.json().url).hash.slice(1)).get('staff-invite') },
+    });
+    expect(start.statusCode).toBe(200);
+    const txCookie = String(start.headers['set-cookie']).split('=')[1];
+    oidcClaims.mockResolvedValue({
+      issuer: config.hostedOwnerIssuer, acr: config.hostedOidcRequiredAcr, amr: ['mfa'],
+      subject: 'MailVerifiedStaff', username: 'mail-verified',
+      email: 'unverified-provider@example.test', emailVerified: false,
+    });
+    const callback = () => app.inject({
+      url: '/auth/oidc/callback?code=mail-provider&state=state', headers: { 'x-test-oidc-tx': txCookie },
+    });
+    const configured = jest.spyOn(mailTransport, 'isConfigured').mockResolvedValue(false);
+    const send = jest.spyOn(mailTransport, 'send').mockResolvedValue({ messageId: '<staff-invite@example.test>' });
+    try {
+      expect((await callback()).statusCode).toBe(403);
+      expect(send).not.toHaveBeenCalled();
+      configured.mockResolvedValue(true);
+      const sent = await callback();
+      expect(sent.statusCode).toBe(302);
+      expect(sent.headers.location).toBe(config.appBaseUrl + '/?authError=invite-email-required');
+      expect(await prisma.user.count({ where: { isActive: true } })).toBe(rooms);
+      expect(send).toHaveBeenCalledTimes(1);
+      const message = send.mock.calls[0][0];
+      expect(message.to).toBe('invited@example.test');
+      const token = /staff-proof=(adv_[a-f0-9]{64})/.exec(message.text ?? '')?.[1];
+      expect(token).toBeDefined();
+      const cookie = String(sent.headers['set-cookie']).split('=')[1];
+      expect((await callback()).statusCode).toBe(403);
+      expect(send).toHaveBeenCalledTimes(1);
+
+      const redeem = (value: string | undefined, tx: string | undefined) => app.inject({
+        method: 'POST', url: '/auth/oidc/invite/email-proof',
+        ...(tx ? { headers: { 'x-test-staff-email-tx': tx } } : {}),
+        payload: { token: value },
+      });
+      expect((await redeem(token, undefined)).statusCode).toBe(401);
+      expect((await redeem('adv_' + '0'.repeat(64), cookie)).statusCode).toBe(403);
+      const proof = await redeem(token, cookie);
+      expect(proof.statusCode).toBe(200);
+      expect(proof.json().user).toMatchObject({ email: 'invited@example.test', subject: 'MailVerifiedStaff', attendedScreenView: false });
+      expect((await redeem(token, cookie)).statusCode).toBe(403);
+    } finally {
+      configured.mockRestore();
+      send.mockRestore();
+    }
   }, 30_000);
 
 });
