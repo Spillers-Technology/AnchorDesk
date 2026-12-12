@@ -12,7 +12,7 @@ test('two tenants provision independently and a revoke supersedes an undelivered
   assert.equal(await db.hostedWorkspace.count(), 0);
   Object.assign(process.env, {
     WORKER_REGISTRY_DATABASE_URL: url, REGISTRY_CREDENTIAL_ENCRYPTION_KEY: 'ab'.repeat(32),
-    DEPLOYER_URL: 'https://deploy.invalid', DEPLOYER_API_TOKEN: 'deploy-test',
+    WORKSPACE_HOST_SUFFIX: 'workspaces.invalid', DEPLOYER_URL: 'https://deploy.invalid', DEPLOYER_API_TOKEN: 'd'.repeat(40),
     FLYW8T_HOSTED_API_URL: 'https://fly.invalid', FLYW8T_HOSTED_PROVISIONING_TOKEN: 'fly-test',
   });
   const worker = await import('../dist/worker.js');
@@ -27,6 +27,8 @@ test('two tenants provision independently and a revoke supersedes an undelivered
     const workspace = await createWorkspaceForOwner(db, { issuer, subject }, subject, { invitation: (subject === 'first' ? 'a' : 'b').repeat(64), open: true, maximum: 2 });
     ids.push(workspace.id);
   }
+  let failOnce = true;
+  const organizations = new Map();
   const credentials = new Map();
   const installed = new Map();
   const projected = [];
@@ -37,17 +39,24 @@ test('two tenants provision independently and a revoke supersedes an undelivered
     assert.ok(id);
     const body = init.body && JSON.parse(init.body);
     if (dest.host === 'deploy.invalid') {
-      assert.equal(init.headers.authorization, 'Bearer deploy-test');
+      assert.equal(init.headers.authorization, 'Bearer ' + 'd'.repeat(40));
       if (dest.pathname.endsWith('/credentials')) {
         assert.equal(body.flyw8t_handoff_token, credentials.get(id));
+        if (failOnce) {
+          failOnce = false;
+          return new Response(null, { status: 503 });
+        }
         installed.set(id, body.hosted_support_grant_read_token);
         return Response.json({ workspace_id: id, installed: true });
       }
-      return Response.json({ workspace_id: id, ready: true, origin: `https://${id}.invalid` });
+      return Response.json({ workspace_id: id, ready: true, origin: `https://${id}.workspaces.invalid` });
     }
     if (dest.host === 'fly.invalid') {
       assert.equal(init.headers.authorization, 'Bearer fly-test');
-      if (dest.pathname.endsWith('/' + id)) return Response.json({ organization_id: randomUUID(), endpoint_limit: 5 });
+      if (dest.pathname.endsWith('/' + id)) {
+        if (!organizations.has(id)) organizations.set(id, randomUUID());
+        return Response.json({ organization_id: organizations.get(id), endpoint_limit: 5 });
+      }
       if (dest.pathname.endsWith('/ticket-handoff-credential')) credentials.set(id, body.token);
       if (dest.pathname.endsWith('/screen-view-grant')) {
         projected.push([id, body.enabled, body.revision]);
@@ -63,7 +72,16 @@ test('two tenants provision independently and a revoke supersedes an undelivered
     return Response.json({ workspace_id: id, items, next_cursor: revision, has_more: false });
   });
   await worker.provisionNext();
+  const firstAttempt = [...credentials.entries()][0];
+  assert.equal(await db.provisioningOutbox.count({ where: { state: 'retry' } }), 1);
+  assert.equal(await db.hostedWorkspace.count({ where: { status: 'ready' } }), 0);
+  await worker.disconnectWorker();
+  await db.provisioningOutbox.updateMany({ where: { state: 'retry' }, data: { availableAt: new Date(0) } });
   await worker.provisionNext();
+  await worker.provisionNext();
+  assert.equal(credentials.get(firstAttempt[0]), firstAttempt[1]);
+  assert.equal(await db.provisioningOutbox.count({ where: { state: 'complete' } }), 2);
+  assert.equal(organizations.size, 2);
   assert.equal(await db.hostedWorkspace.count({ where: { status: 'ready' } }), 2);
   assert.equal(new Set(credentials.values()).size, 2);
   assert.equal(new Set(installed.values()).size, 2);

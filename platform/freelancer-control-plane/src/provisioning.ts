@@ -6,7 +6,6 @@ import { spawn } from 'node:child_process';
 import { deployerConfig as cfg } from './deployerConfig.js';
 
 type Owner = { issuer: string; subject: string };
-type AssetCredentials = { bucket: string; access_key_id: string; secret_access_key: string };
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function derive(workspaceId: string, purpose: string): string {
   return createHmac('sha256', Buffer.from(cfg.secretDerivationKey, 'hex')).update(`${workspaceId}:${purpose}`).digest('base64url');
@@ -22,12 +21,27 @@ function safeJson(value: unknown): string { return JSON.stringify(value); }
 
 async function run(binary: string, args: string[], cwd?: string, stdin?: string): Promise<string> {
   return await new Promise((resolve, reject) => {
-    const child = spawn(binary, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: process.env });
-    let stdout = ''; let stderr = '';
+    const childEnv: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: '/tmp', KUBERNETES_SERVICE_HOST: process.env.KUBERNETES_SERVICE_HOST, KUBERNETES_SERVICE_PORT: process.env.KUBERNETES_SERVICE_PORT };
+    const child = spawn(binary, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: childEnv });
+    let stdout = ''; let settled = false;
+    const timeout = setTimeout(() => {
+      child.kill('SIGKILL');
+      if (!settled) { settled = true; reject(new Error('provisioning_command_timeout')); }
+    }, 600_000);
     child.stdout.setEncoding('utf8'); child.stdout.on('data', (chunk) => { stdout += chunk; });
-    child.stderr.setEncoding('utf8'); child.stderr.on('data', (chunk) => { stderr += chunk; });
-    child.on('error', () => reject(new Error('provisioning_command_unavailable')));
-    child.on('close', (code) => code === 0 ? resolve(stdout) : reject(new Error(`provisioning_command_failed_${code ?? 'unknown'}`)));
+    child.stderr.on('data', () => undefined);
+    child.on('error', () => {
+      clearTimeout(timeout);
+      if (!settled) { settled = true; reject(new Error('provisioning_command_unavailable')); }
+    });
+    child.on('close', (code) => {
+      clearTimeout(timeout);
+      if (settled) return;
+      settled = true;
+      if (code === 0) resolve(stdout);
+      else reject(new Error(`provisioning_command_failed_${code ?? 'unknown'}`));
+    });
+    child.stdin.on('error', () => child.kill());
     child.stdin.end(stdin ?? '');
   });
 }
@@ -39,7 +53,8 @@ async function authentikRequest<T>(path: string, method: string, body?: unknown)
     ...(body ? { body: safeJson(body) } : {}),
   });
   if (!response.ok) throw new Error(`authentik_http_${response.status}`);
-  return await response.json() as T;
+  const text = await response.text();
+  return (text ? JSON.parse(text) : {}) as T;
 }
 
 async function findProvider(clientId: string): Promise<{ pk?: number; id?: number } | null> {
@@ -94,29 +109,23 @@ async function provisionOidc(workspaceId: string, callback: string): Promise<{ c
       if (recovered.provider !== providerId) throw new Error('authentik_application_conflict');
     }
   } else {
+    const bound = await authentikRequest<{ client_id: string }>(`/providers/oauth2/${providerId}/`, 'GET');
+    if (bound.client_id !== clientId) throw new Error('authentik_provider_conflict');
     await authentikRequest(`/providers/oauth2/${providerId}/`, 'PUT', providerPayload);
     await authentikRequest(`/core/applications/${slug}/`, 'PUT', { name: `Freelancer workspace ${workspaceId}`, slug, provider: providerId, policy_engine_mode: 'all', meta_hide: true });
   }
   return { clientId, clientSecret };
 }
 
-async function provisionAssets(workspaceId: string): Promise<AssetCredentials> {
-  const response = await fetch(`${cfg.assetProvisionerUrl}/internal/v1/workspaces/${workspaceId}`, {
-    method: 'PUT', redirect: 'error', signal: AbortSignal.timeout(20_000),
-    headers: { authorization: `Bearer ${cfg.assetProvisionerToken}`, 'content-type': 'application/json' },
-    body: '{}',
-  });
-  if (!response.ok) throw new Error(`asset_provisioner_http_${response.status}`);
-  const data = await response.json() as Partial<AssetCredentials>;
-  if (data.bucket !== `anchordesk-${workspaceId}` || !data.access_key_id || !data.secret_access_key) throw new Error('asset_provisioner_contract_invalid');
-  return data as AssetCredentials;
-}
-
-async function workspaceManifests(directory: string, id: string, owner: Owner, client: { clientId: string; clientSecret: string }, assets: AssetCredentials): Promise<{ directory: string; origin: string }> {
+async function workspaceManifests(directory: string, id: string, owner: Owner, client: { clientId: string; clientSecret: string }): Promise<{ directory: string; origin: string }> {
   const origin = workspaceOrigin(id);
   const discovery = `${cfg.discoveryBase}/${appSlug(id)}/.well-known/openid-configuration`;
   await cp(cfg.templateDir, directory, { recursive: true });
   let kustomization = await readFile(join(directory, 'kustomization.yaml'), 'utf8');
+  if (!kustomization.includes('  - attachments-pvc.yaml') ||
+      !(await readFile(join(directory, 'backend.yaml'), 'utf8')).includes('claimName: attachments')) {
+    throw new Error('private_attachment_volume_required');
+  }
   kustomization = kustomization.replace(/^namespace:.*$/m, `namespace: ${namespaceFor(id)}`);
   kustomization = `${kustomization.trimEnd()}\n  - secrets.yaml\n  - ingress.yaml\n`;
   await writeFile(join(directory, 'kustomization.yaml'), kustomization);
@@ -127,7 +136,6 @@ async function workspaceManifests(directory: string, id: string, owner: Owner, c
       WORKSPACE_ID: id,
       OWNER_ISSUER: owner.issuer,
       OWNER_SUBJECT: owner.subject,
-      ATTACHMENT_BUCKET: assets.bucket,
       OIDC_ISSUER_URL: cfg.issuer,
       HOSTED_OIDC_DISCOVERY_URL: discovery,
       HOSTED_OIDC_REQUIRED_ACR: cfg.requiredAcr,
@@ -145,8 +153,6 @@ async function workspaceManifests(directory: string, id: string, owner: Owner, c
       ENCRYPTION_KEY: deriveHex(id, 'encryption-key'),
       OIDC_CLIENT_ID: client.clientId,
       OIDC_CLIENT_SECRET: client.clientSecret,
-      S3_ACCESS_KEY_ID: assets.access_key_id,
-      S3_SECRET_ACCESS_KEY: assets.secret_access_key,
     } },
   ];
   await writeFile(join(directory, 'secrets.yaml'), secrets.map(safeJson).join('\n---\n'));
@@ -188,16 +194,28 @@ export async function deployWorkspace(id: string, name: string, owner: Owner): P
   if (!uuidPattern.test(id)) throw new Error('workspace_id_invalid');
   if (owner.issuer !== cfg.issuer || !owner.subject || owner.subject.length > 255) throw new Error('owner_identity_invalid');
   if (!name.trim() || name.trim().length > 80) throw new Error('workspace_name_invalid');
+  // Never change a workspace's owner or regenerate its secrets after key rotation.
+  const existing = await run(cfg.kubeCtl, ['-n', namespaceFor(id), 'get', 'configmap', 'tenant-workspace', '--ignore-not-found', '-o', 'json']);
+  if (existing.trim()) {
+    const prior = JSON.parse(existing).data;
+    if (prior?.WORKSPACE_ID !== id || prior.OWNER_ISSUER !== owner.issuer || prior.OWNER_SUBJECT !== owner.subject) {
+      throw new Error('workspace_owner_conflict');
+    }
+  }
+  const secret = await run(cfg.kubeCtl, ['-n', namespaceFor(id), 'get', 'secret', 'anchordesk-secrets', '--ignore-not-found', '-o', 'json']);
+  if (secret.trim() && JSON.parse(secret).data?.ENCRYPTION_KEY !== Buffer.from(deriveHex(id, 'encryption-key')).toString('base64')) {
+    throw new Error('workspace_derivation_key_conflict');
+  }
   const callback = strictRedirect(id);
   const client = await provisionOidc(id, callback);
-  const assets = await provisionAssets(id);
+
   const directory = await mkdtemp(join(tmpdir(), 'freelancer-workspace-'));
   try {
-    const rendered = await workspaceManifests(directory, id, owner, client, assets);
+    const rendered = await workspaceManifests(directory, id, owner, client);
     const manifest = cfg.kustomize === cfg.kubeCtl
       ? await run(cfg.kustomize, ['kustomize', rendered.directory], rendered.directory)
       : await run(cfg.kustomize, ['build', rendered.directory], rendered.directory);
-    await run(cfg.kubeCtl, ['apply', '-f', '-'], undefined, manifest);
+    await run(cfg.kubeCtl, ['apply', '--server-side', '--field-manager=freelancer-deployer', '-f', '-'], undefined, manifest);
     await run(cfg.kubeCtl, ['-n', namespaceFor(id), 'rollout', 'status', 'deployment/backend', '--timeout=300s']);
     await run(cfg.kubeCtl, ['-n', namespaceFor(id), 'rollout', 'status', 'deployment/web-client', '--timeout=300s']);
   } finally {

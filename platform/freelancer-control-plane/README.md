@@ -26,13 +26,16 @@ cookie signing key, and public broker settings. It does not read the worker or
 deployer credentials. The public browser may submit only a workspace name. `PUBLIC_REGISTRY_DATABASE_URL` must be a column-scoped role that can select/insert only the workspace and session fields needed by the handler, insert the single outbox row needed for admission, and cannot read or mutate encrypted downstream credentials or grant-feed records. The worker uses a separate role for those tables. Migrations use a third operator-only role.
 The workspace UUID, namespace, callback URI, issuer, subject, database, storage,
 credentials and Flyw8t grant are server-owned. Owner uniqueness is the exact
-canonical `(issuer, subject)` pair; email is not stored or used to join users.
+canonical `(issuer, subject)` pair; the address digest controls invitations only.
 
-Registration is closed unless `PUBLIC_REGISTRATION_ENABLED=true`,
-`MAX_HOSTED_WORKSPACES` is positive, and at least one broker source is explicitly
-listed in `OIDC_ENABLED_SOURCES` (`google,microsoft`). The value shown on the
-landing page is informational; all sign-in goes through the same verified
-broker. Capacity admission takes a PostgreSQL advisory transaction lock and
+New workspace admission requires a verified, signed email claim whose normalized
+address digest is in the operator-managed `INVITED_MAILBOX_DIGESTS` Secret,
+positive `MAX_HOSTED_WORKSPACES` and an enabled identity source. The database
+accepts each invitation once. The issuer and subject remain the account key.
+No unrestricted registration path is available. Keep the invitation list empty
+until the deployment has passed isolation checks. Refresh the registry pods
+when changing the list. Removing an invitation does not disable existing users.
+Capacity admission takes a PostgreSQL advisory transaction lock and
 writes the workspace and provisioning outbox row in one transaction. Repeated
 submissions by the founding identity return the original workspace.
 
@@ -64,14 +67,11 @@ backend readiness probe gates on `/ping/hosted-oidc`. The owner tuple and
 workspace UUID are set in the AnchorDesk instance and cannot be supplied as an
 arbitrary URL, manifest or namespace by the public handler.
 
-The service has a required dependency on a private attachment credential
-provisioner implementing `PUT /internal/v1/workspaces/{uuid}`. It must
-idempotently create exactly bucket `anchordesk-{uuid}` and return only its
-bucket-scoped `access_key_id` and `secret_access_key` to the deployer. No shared
-MinIO or HomeLab credential is passed to the tenant. A compatible provisioner
-is not included in this source package yet; deployments must keep signup
-closed until it exists and is accepted.
-
+Use the HomeLab_ac #70 tenant template for new workspaces. The template
+allocates a private 5 GiB Longhorn claim named `attachments` in each namespace,
+mounted only by the backend. The deployer rejects the older S3 template.
+Never point this at an existing S3 workspace. Back up the database, attachments,
+derivation key and OIDC identity together before recovery or rotation.
 The worker provisions the beta Flyw8t workspace, immutably binds the canonical
 founding owner at revision 1, and installs the per-workspace handoff credential
 at revision 1. Only after that does it install the two workspace-scoped
@@ -101,7 +101,7 @@ NetworkPolicy enforcement before sending a bearer across nodes.
 |---|---|
 | Registry | Public ingress, restricted `PUBLIC_REGISTRY_DATABASE_URL` role, static beta OIDC client, cookie key |
 | Worker | `WORKER_REGISTRY_DATABASE_URL` role and encryption key, private deployer token, beta Flyw8t provisioner token |
-| Deployer | Private API token, isolated beta Authentik provider-management token, Kustomize/Kubernetes deploy identity, attachment-provisioner token |
+| Deployer | Private API token, isolated beta Authentik provider-management token, Kustomize/Kubernetes deploy identity |
 | Tenant AnchorDesk | Its own DB/storage/OIDC client, its own `fw8ad_` handoff token and `adkgr_` feed token |
 
 Do not mount Kubernetes service-account tokens, Authentik API credentials,
@@ -114,10 +114,10 @@ the registry container. Do not expose the private deployer service publicly.
   identities; public registration and deployer APIs remain private/closed until
   the beta broker and operator values exist.
 - Provide the namespaced policy for worker-to-deployer, worker-to-Flyw8t,
-  deployer-to-Kubernetes/AuthentiK/attachment provisioner, and tenant-to-only
+  deployer-to-Kubernetes and Authentik, and tenant-to-only
   the ticket-handoff proxy. The cluster's runtime NetworkPolicy enforcement must
   be verified with disposable tenant A/B connectivity checks.
-- Validate the private attachment provisioner and the Authentik API schema
+- Validate the private attachment mount and the Authentik API schema
   against the installed beta release. The provisioner config requires explicit
   flow, signing-key and `openid/profile/email` mapping IDs and pins the
   generated user subject to immutable Authentik UUID mode.

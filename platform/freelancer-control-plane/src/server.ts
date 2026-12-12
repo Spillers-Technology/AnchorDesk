@@ -98,7 +98,7 @@ app.get('/auth/callback', async (request, reply) => {
     const amr = Array.isArray(claims.amr) ? claims.amr : [];
     if (!acr || acr !== config.requiredAcr || !amr.includes('mfa')) return reply.code(403).send({ error: 'mfa_required' });
 
-    const mailbox = verifiedMailbox(claims);
+    const mailbox = verifiedMailbox({ email: claims.email, email_verified: claims.email_verified });
     if (!mailbox) return reply.code(403).send({ error: 'verified_email_required' });
     const bearer = randomBytes(32).toString('base64url');
     await prisma.registrySession.create({ data: {

@@ -11,7 +11,7 @@ const backendImage = required('ANCHORDESK_BACKEND_IMAGE');
 const webImage = required('ANCHORDESK_WEB_IMAGE');
 for (const image of [backendImage, webImage]) if (!/^[a-zA-Z0-9.:_/-]+@sha256:[a-f0-9]{64}$/.test(image)) throw new Error('Hosted AnchorDesk images must be digest pinned');
 const suffix = required('WORKSPACE_HOST_SUFFIX').replace(/^\.|\.$/g, '').toLowerCase();
-if (!/^[a-z0-9.-]+$/.test(suffix)) throw new Error('WORKSPACE_HOST_SUFFIX is invalid');
+if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(suffix)) throw new Error('WORKSPACE_HOST_SUFFIX is invalid');
 
 export const deployerConfig = {
   bind: process.env.DEPLOYER_BIND ?? '0.0.0.0',
@@ -38,13 +38,11 @@ export const deployerConfig = {
   authentikSigningKey: required('AUTHENTIK_SIGNING_KEY'),
   authentikPropertyMappings: required('AUTHENTIK_OIDC_PROPERTY_MAPPING_IDS').split(',').map((v) => v.trim()).filter(Boolean),
   secretDerivationKey,
-  assetProvisionerUrl: required('ASSET_PROVISIONER_URL').replace(/\/$/, ''),
-  assetProvisionerToken: required('ASSET_PROVISIONER_TOKEN'),
 };
 if (new URL(deployerConfig.flyw8tPublicUrl).protocol !== 'https:') throw new Error('FLYW8T_HOSTED_PUBLIC_URL must use HTTPS');
 if (new URL(deployerConfig.discoveryBase).origin !== new URL(issuer).origin || new URL(deployerConfig.discoveryBase).pathname !== '/application/o') throw new Error('Hosted OIDC discovery must use the canonical issuer provider path');
 if (new URL(deployerConfig.authentikUrl).origin !== new URL(issuer).origin || new URL(deployerConfig.authentikUrl).pathname !== '/') throw new Error('Authentik API must use the isolated beta issuer host');
-if (new URL(deployerConfig.assetProvisionerUrl).protocol !== 'https:' && !new URL(deployerConfig.assetProvisionerUrl).hostname.endsWith('.svc.cluster.local')) throw new Error('Attachment provisioner must use HTTPS or private cluster DNS');
-if (new URL(deployerConfig.flyw8tApiUrl).protocol !== 'https:' && new URL(deployerConfig.flyw8tApiUrl).hostname !== 'flyw8t.flyw8t-beta.svc.cluster.local') throw new Error('Flyw8t API must use HTTPS or the private beta service');
+if (!['http://flyw8t-ticket-handoff.flyw8t-beta.svc.cluster.local:8080', 'https://flyw8t-ticket-handoff.flyw8t-beta.svc.cluster.local:8080'].includes(deployerConfig.flyw8tApiUrl)) throw new Error('Flyw8t API must use HTTPS or the private beta service');
 if (deployerConfig.authentikPropertyMappings.length < 3 || deployerConfig.authentikPropertyMappings.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) throw new Error('OIDC provider requires openid, profile and email property mapping UUIDs');
 for (const flow of [deployerConfig.authentikAuthFlow, deployerConfig.authentikAuthorizationFlow, deployerConfig.authentikInvalidationFlow, deployerConfig.authentikSigningKey]) if (!/^[0-9a-f-]{36}$/i.test(flow)) throw new Error('Authentik flow and signing key values must be UUIDs');
+if (Buffer.byteLength(deployerConfig.apiToken) < 32) throw new Error('Deployer bearer must have at least 32 bytes');

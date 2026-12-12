@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { workerConfig } from './workerConfig.js';
 import { feedUrl, grantBody, parseGrantPage, requireNoContent } from './hostedContracts.js';
 
-type Job = { id: string; workspace_id: string };
+type Job = { id: string; workspace_id: string; attempts: number };
 type Workspace = {
   id: string; name: string; ownerIssuer: string; ownerSubject: string;
   handoffTokenCiphertext: string | null; grantReadTokenCiphertext: string | null;
@@ -50,7 +50,7 @@ async function project(...args: Parameters<typeof write>): Promise<void> {
 async function claim(): Promise<Job | null> {
   return prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<Job[]>`
-      SELECT id, workspace_id FROM provisioning_outbox
+      SELECT id, workspace_id, attempts FROM provisioning_outbox
       WHERE (state IN ('pending','retry') AND available_at <= now())
          OR (state = 'running' AND lease_until < now())
       ORDER BY created_at
@@ -58,7 +58,7 @@ async function claim(): Promise<Job | null> {
     const job = rows[0];
     if (!job) return null;
     await tx.$executeRaw`UPDATE provisioning_outbox SET state='running', lease_until=${new Date(Date.now() + leaseMs)}, attempts=attempts+1, updated_at=now() WHERE id=${job.id}::uuid`;
-    return job;
+    return { ...job, attempts: job.attempts + 1 };
   });
 }
 
@@ -88,7 +88,10 @@ async function ensureCredentials(workspace: Workspace): Promise<{ handoff: strin
 async function provision(job: Job): Promise<void> {
   const workspace = await prisma.hostedWorkspace.findUnique({ where: { id: job.workspace_id } }) as Workspace | null;
   if (!workspace) throw new Error('workspace_missing');
-  await prisma.hostedWorkspace.update({ where: { id: workspace.id }, data: { status: 'provisioning' } });
+  const active = await prisma.hostedWorkspace.updateMany({
+    where: { id: workspace.id, status: { in: ['pending', 'provisioning'] } }, data: { status: 'provisioning' },
+  });
+  if (!active.count) throw new Error('workspace_inactive');
   const credentials = await ensureCredentials(workspace);
   const uuid = workspace.id;
 
@@ -98,7 +101,7 @@ async function provision(job: Job): Promise<void> {
     'PUT',
     { name: workspace.name, owner: { issuer: workspace.ownerIssuer, subject: workspace.ownerSubject } },
   );
-  if (provisioned.workspace_id !== uuid || provisioned.ready !== true || !provisioned.origin || new URL(provisioned.origin).protocol !== 'https:') {
+  if (provisioned.workspace_id !== uuid || provisioned.ready !== true || provisioned.origin !== `https://${uuid}.${workerConfig.workspaceHostSuffix}`) {
     throw new Error('deployer_not_ready');
   }
 
@@ -130,19 +133,19 @@ async function provision(job: Job): Promise<void> {
   );
   if (installed.workspace_id !== uuid || installed.installed !== true) throw new Error('workspace_credentials_not_installed');
   await prisma.$transaction([
-    prisma.hostedWorkspace.update({ where: { id: uuid }, data: { status: 'ready', anchordeskOrigin: provisioned.origin, flyw8tOrganizationId: flyWorkspace.organization_id } }),
-    prisma.provisioningOutbox.update({ where: { id: job.id }, data: { state: 'complete', leaseUntil: null, lastError: null } }),
+    prisma.hostedWorkspace.update({ where: { id: uuid, status: 'provisioning' }, data: { status: 'ready', anchordeskOrigin: provisioned.origin, flyw8tOrganizationId: flyWorkspace.organization_id } }),
+    prisma.provisioningOutbox.update({ where: { id: job.id, attempts: job.attempts, state: 'running' }, data: { state: 'complete', leaseUntil: null, lastError: null } }),
   ]);
 }
 
 async function retry(job: Job, error: unknown): Promise<void> {
-  const current = await prisma.provisioningOutbox.findUnique({ where: { id: job.id }, select: { attempts: true } });
-  const attempts = current?.attempts ?? 1;
+  const attempts = job.attempts;
   const delay = Math.min(3_600_000, 5_000 * 2 ** Math.min(attempts - 1, 10));
   // Error messages are fixed codes/status values; response bodies and credentials are never persisted.
   const safeError = error instanceof Error && /^[a-z0-9_:-]{1,80}$/i.test(error.message) ? error.message : 'provisioning_failed';
-  await prisma.provisioningOutbox.update({
-    where: { id: job.id },
+  console.error(JSON.stringify({ event: 'provisioning_backoff', workspace_id: job.workspace_id, attempts, delay, reason: safeError }));
+  await prisma.provisioningOutbox.updateMany({
+    where: { id: job.id, attempts, state: 'running' },
     data: { state: 'retry', leaseUntil: null, availableAt: new Date(Date.now() + delay), lastError: safeError },
   });
 }
