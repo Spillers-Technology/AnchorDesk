@@ -48,7 +48,7 @@ app.register(cookie, { secret: config.cookieSecret });
 app.register(formbody);
 app.register(rateLimit, { global: false });
 app.get('/healthz', async () => ({ ok: true }));
-const registrationOpen = config.invitations.size > 0 && config.maxWorkspaces > 0 && config.enabledProviders.length > 0;
+const registrationOpen = config.slots.length > 0 && config.invitations.size > 0 && config.maxWorkspaces > 0 && config.enabledProviders.length > 0;
 app.get('/', async (_request, reply) => reply.type('text/html').send(landingPage(registrationOpen, config.enabledProviders)));
 
 app.get('/auth/start', { config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (_request, reply) => {
@@ -151,7 +151,7 @@ app.post('/workspaces', { config: { rateLimit: { max: 10, timeWindow: '1 minute'
     const workspace = await createWorkspaceForOwner(prisma, owner, name.trim(), {
       open: registrationOpen && config.invitations.has(owner.mailbox),
       invitation: owner.mailbox,
-      maximum: config.maxWorkspaces,
+      maximum: config.maxWorkspaces, slots: config.slots,
     });
     if ((request.headers.accept ?? '').includes('application/json')) return reply.code(202).send({ id: workspace.id, name: workspace.name, status: workspace.status });
     return reply.code(303).redirect('/workspace');

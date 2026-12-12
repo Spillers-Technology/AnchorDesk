@@ -16,6 +16,7 @@ test('PostgreSQL workspace registration is identity scoped, idempotent, and capa
     ? new PrismaClient({ datasources: { db: { url: process.env.TEST_PUBLIC_REGISTRY_DATABASE_URL } } })
     : prisma;
   const suffix = randomUUID();
+  const slots = Array.from({ length: 4 }, () => randomUUID());
   const issuer = 'https://id-beta.example.invalid/';
   const digest = key => createHash('sha256').update(key).digest('hex');
   const firstOwner = { issuer, subject: `google-sub-${suffix}` };
@@ -24,9 +25,12 @@ test('PostgreSQL workspace registration is identity scoped, idempotent, and capa
   const createdIds = [];
   try {
     await prisma.$connect();
-    await assert.rejects(createWorkspaceForOwner(signup, firstOwner, 'Closed', { invitation: digest("first"), open: false, maximum: 0 }), RegistrationClosedError);
-    const first = await createWorkspaceForOwner(signup, firstOwner, 'First tenant', { invitation: digest("first"), open: true, maximum: 100_000 });
+    await assert.rejects(createWorkspaceForOwner(signup, firstOwner, 'Closed', { slots, invitation: digest("first"), open: false, maximum: 0 }), RegistrationClosedError);
+    const first = await createWorkspaceForOwner(signup, firstOwner, 'First tenant', { slots, invitation: digest("first"), open: true, maximum: 100_000 });
     createdIds.push(first.id);
+    assert.equal(first.id, slots[0]);
+    await assert.rejects(createWorkspaceForOwner(signup, secondOwner, 'No remaining namespaces',
+      { slots: [first.id], invitation: digest('second'), open: true, maximum: 10 }), RegistrationFullError);
     if (signup !== prisma) {
       const where = { id: first.id };
       await assert.rejects(signup.hostedWorkspace.findUnique({ where, select: { handoffTokenCiphertext: true } }), /permission denied/i);
@@ -38,15 +42,15 @@ test('PostgreSQL workspace registration is identity scoped, idempotent, and capa
       });
       await signup.registrySession.deleteMany({ where: { tokenHash } });
     }
-    const retry = await createWorkspaceForOwner(signup, firstOwner, 'Changed retry name', { invitation: digest("first"), open: true, maximum: 100_000 });
+    const retry = await createWorkspaceForOwner(signup, firstOwner, 'Changed retry name', { slots, invitation: digest("first"), open: true, maximum: 100_000 });
     assert.equal(retry.id, first.id);
     assert.equal(retry.name, 'First tenant');
     assert.equal(await prisma.provisioningOutbox.count({ where: { workspaceId: first.id } }), 1);
 
     await assert.rejects(createWorkspaceForOwner(signup, secondOwner, 'Replayed invitation',
-      { invitation: digest("first"), open: true, maximum: 100_000 }), RegistrationClosedError);
-    const second = await createWorkspaceForOwner(signup, secondOwner, 'Second tenant', { invitation: digest("second"), open: true, maximum: 100_000 });
-    const third = await createWorkspaceForOwner(signup, thirdOwner, 'Third tenant', { invitation: digest("third"), open: true, maximum: 100_000 });
+      { slots, invitation: digest("first"), open: true, maximum: 100_000 }), RegistrationClosedError);
+    const second = await createWorkspaceForOwner(signup, secondOwner, 'Second tenant', { slots, invitation: digest("second"), open: true, maximum: 100_000 });
+    const third = await createWorkspaceForOwner(signup, thirdOwner, 'Third tenant', { slots, invitation: digest("third"), open: true, maximum: 100_000 });
     createdIds.push(second.id, third.id);
     assert.equal(new Set([first.id, second.id, third.id]).size, 3);
     assert.notEqual(firstOwner.subject, secondOwner.subject);
@@ -58,7 +62,7 @@ test('PostgreSQL workspace registration is identity scoped, idempotent, and capa
       { issuer, subject: `cap-b-${suffix}` },
     ];
     const outcomes = await Promise.allSettled(contenders.map((owner, index) =>
-      createWorkspaceForOwner(signup, owner, `Capacity ${index}`, { invitation: digest(owner.subject), open: true, maximum: baseline + 1 }),
+      createWorkspaceForOwner(signup, owner, `Capacity ${index}`, { slots, invitation: digest(owner.subject), open: true, maximum: baseline + 1 }),
     ));
     const winners = outcomes.filter((outcome) => outcome.status === 'fulfilled');
     const denied = outcomes.filter((outcome) => outcome.status === 'rejected' && outcome.reason instanceof RegistrationFullError);

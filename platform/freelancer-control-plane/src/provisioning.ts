@@ -126,10 +126,12 @@ async function workspaceManifests(directory: string, id: string, owner: Owner, c
       !(await readFile(join(directory, 'backend.yaml'), 'utf8')).includes('claimName: attachments')) {
     throw new Error('private_attachment_volume_required');
   }
+  // Namespace and its RoleBinding are owned by GitOps. The deployer gets
+  // no cluster-wide writes, even during retries.
+  kustomization = kustomization.replace(/^  - namespace\.yaml\s*$/m, '');
   kustomization = kustomization.replace(/^namespace:.*$/m, `namespace: ${namespaceFor(id)}`);
   kustomization = `${kustomization.trimEnd()}\n  - secrets.yaml\n  - ingress.yaml\n`;
   await writeFile(join(directory, 'kustomization.yaml'), kustomization);
-  await writeFile(join(directory, 'namespace.yaml'), safeJson({ apiVersion: 'v1', kind: 'Namespace', metadata: { name: namespaceFor(id), labels: { 'app.kubernetes.io/part-of': 'freelancer-beta', 'tenancy.spillerstech.us/class': 'disposable' } } }));
   const identity = {
     apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'tenant-workspace' },
     data: {

@@ -35,6 +35,10 @@ accepts each invitation once. The issuer and subject remain the account key.
 No unrestricted registration path is available. Keep the invitation list empty
 until the deployment has passed isolation checks. Refresh the registry pods
 when changing the list. Removing an invitation does not disable existing users.
+GitOps pre-creates empty namespaces with one RoleBinding each. Inject the same
+comma-separated UUID list as `WORKSPACE_IDS` in the registry and deployer. An
+empty list closes admission. Keep allocated workspace rows and IDs permanently,
+including during suspension and recovery. Never repurpose a namespace.
 Capacity admission takes a PostgreSQL advisory transaction lock and
 writes the workspace and provisioning outbox row in one transaction. Repeated
 submissions by the founding identity return the original workspace.

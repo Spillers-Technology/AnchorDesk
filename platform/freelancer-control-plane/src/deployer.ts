@@ -21,7 +21,7 @@ function objectWithExactKeys(value: unknown, keys: string[]): value is Record<st
 app.get('/healthz', async () => ({ ok: true }));
 app.put<{ Params: { workspaceId: string } }>('/internal/v1/workspaces/:workspaceId', async (request, reply) => {
   if (!authorized(request.headers.authorization)) return reply.code(401).send({ error: 'unauthorized' });
-  if (!isUuid(request.params.workspaceId)) return reply.code(400).send({ error: 'invalid_workspace_id' });
+  if (!isUuid(request.params.workspaceId) || !deployerConfig.slots.includes(request.params.workspaceId)) return reply.code(400).send({ error: 'invalid_workspace_id' });
   const body = request.body as unknown;
   if (!objectWithExactKeys(body, ['name', 'owner']) || typeof body.name !== 'string' ||
       !objectWithExactKeys(body.owner, ['issuer', 'subject']) || typeof body.owner.issuer !== 'string' || typeof body.owner.subject !== 'string') {
@@ -39,7 +39,7 @@ app.put<{ Params: { workspaceId: string } }>('/internal/v1/workspaces/:workspace
 
 app.put<{ Params: { workspaceId: string } }>('/internal/v1/workspaces/:workspaceId/credentials', async (request, reply) => {
   if (!authorized(request.headers.authorization)) return reply.code(401).send({ error: 'unauthorized' });
-  if (!isUuid(request.params.workspaceId)) return reply.code(400).send({ error: 'invalid_workspace_id' });
+  if (!isUuid(request.params.workspaceId) || !deployerConfig.slots.includes(request.params.workspaceId)) return reply.code(400).send({ error: 'invalid_workspace_id' });
   const body = request.body as unknown;
   if (!objectWithExactKeys(body, ['flyw8t_handoff_token', 'hosted_support_grant_read_token']) ||
       typeof body.flyw8t_handoff_token !== 'string' || typeof body.hosted_support_grant_read_token !== 'string') {

@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 
 export type OwnerIdentity = { issuer: string; subject: string };
@@ -10,7 +9,7 @@ export async function createWorkspaceForOwner(
   prisma: PrismaClient,
   owner: OwnerIdentity,
   name: string,
-  admission: { open: boolean; maximum: number; invitation: string },
+  admission: { open: boolean; maximum: number; invitation: string; slots: string[] },
 ): Promise<WorkspaceSummary> {
   return prisma.$transaction(async (tx) => {
     // A concurrent retry must see the winner even if it claimed the final slot.
@@ -25,7 +24,10 @@ export async function createWorkspaceForOwner(
       throw new RegistrationClosedError();
     }
     if (await tx.hostedWorkspace.count() >= admission.maximum) throw new RegistrationFullError();
-    const id = randomUUID();
+    const allocated = await tx.hostedWorkspace.findMany({ where: { id: { in: admission.slots } }, select: { id: true } });
+    const taken = new Set(allocated.map(row => row.id));
+    const id = admission.slots.find(candidate => !taken.has(candidate));
+    if (!id) throw new RegistrationFullError();
     // Prisma create() supplies defaulted fields such as status. Only the
     // database and worker may set those columns, so insert the exact inputs.
     const [created] = await tx.$queryRaw<WorkspaceSummary[]>`

@@ -1,4 +1,4 @@
-import { readInvitations } from './admission.js';
+import { readInvitations, workspaceSlots } from './admission.js';
 const required = (key: string): string => {
   const value = process.env[key]?.trim();
   if (!value) throw new Error(`Missing required environment variable ${key}`);
@@ -46,6 +46,7 @@ export const config = {
   appOrigin,
   cookieSecret,
   databaseUrl: required('PUBLIC_REGISTRY_DATABASE_URL'),
+  slots: workspaceSlots(process.env.WORKSPACE_IDS ?? ''),
   invitations: readInvitations(process.env.INVITED_MAILBOX_DIGESTS ?? ''),
   maxWorkspaces: limit,
   port: Number.parseInt(process.env.PORT ?? '8080', 10),

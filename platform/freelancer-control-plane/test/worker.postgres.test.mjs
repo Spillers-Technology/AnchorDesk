@@ -22,9 +22,10 @@ test('two tenants provision independently and a revoke supersedes an undelivered
     await worker.disconnectWorker();
     await db.$disconnect();
   });
+  const slots = Array.from({ length: 4 }, () => randomUUID());
   const issuer = 'https://id.invalid/';
   for (const subject of ['first', 'second']) {
-    const workspace = await createWorkspaceForOwner(db, { issuer, subject }, subject, { invitation: (subject === 'first' ? 'a' : 'b').repeat(64), open: true, maximum: 2 });
+    const workspace = await createWorkspaceForOwner(db, { issuer, subject }, subject, { slots, invitation: (subject === 'first' ? 'a' : 'b').repeat(64), open: true, maximum: 2 });
     ids.push(workspace.id);
   }
   let failOnce = true;

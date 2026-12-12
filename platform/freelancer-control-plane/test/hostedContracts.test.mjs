@@ -50,3 +50,11 @@ test('private admission requires a verified claim and a matching invitation', ()
   assert.throws(() => readInvitations('*'));
   assert.ok(readInvitations(key).has(verifiedMailbox({ email: email.toLowerCase(), email_verified: true })));
 });
+
+import { workspaceSlots } from '../src/admission.ts';
+test('namespaces must be explicitly authorized and unique', () => {
+  assert.deepEqual(workspaceSlots(''), []);
+  assert.deepEqual(workspaceSlots(a.id + ',' + b), [a.id, b]);
+  assert.throws(() => workspaceSlots(a.id + ',' + a.id));
+  assert.throws(() => workspaceSlots('kube-system'));
+});

@@ -1,3 +1,4 @@
+import { workspaceSlots } from './admission.js';
 const required = (key: string): string => {
   const value = process.env[key]?.trim();
   if (!value) throw new Error(`Missing required environment variable ${key}`);
@@ -21,6 +22,7 @@ export const deployerConfig = {
   discoveryBase: required('HOSTED_OIDC_DISCOVERY_BASE').replace(/\/$/, ''),
   requiredAcr: required('OIDC_REQUIRED_ACR'),
   workspaceHostSuffix: suffix,
+  slots: workspaceSlots(required('WORKSPACE_IDS')),
   flyw8tApiUrl: required('FLYW8T_HOSTED_API_URL'),
   flyw8tPublicUrl: required('FLYW8T_HOSTED_PUBLIC_URL'),
   backendImage,
