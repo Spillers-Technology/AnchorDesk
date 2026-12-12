@@ -18,6 +18,14 @@ Hosted staging uses browser sessions for staff. Integration settings and legacy 
 
 An attended screen-view grant is local authorization data. End-to-end use requires a platform-controlled mapping between the AnchorDesk workspace and the Flyw8t organization, a verified link between the AnchorDesk account ID and Flyw8t's exact OIDC issuer and subject, enforcement on the Flyw8t side, and fresh participant consent. Public signup and cross-product support sessions remain pending.
 
+## Ticket handoff
+
+Once the platform has verified the workspace grant relay and provisioned the peer, set `FLYW8T_HOSTED_API_URL` to the private beta API origin and `FLYW8T_HOSTED_PUBLIC_URL` to the HTTPS browser origin. Supply only this workspace's `fw8ad_` handoff credential as `FLYW8T_HOSTED_HANDOFF_TOKEN`. An HTTP API origin is accepted only for an internal Kubernetes service name on a private, scoped network. Keep credentials out of the browser and ticket content.
+
+A technician or owner with an explicit screen-view grant can prepare a handoff from a ticket and continue in Flyw8t. The installed OIDC clients must use an issuer and subject that Flyw8t recognizes for that staff member. Flyw8t verifies the identity and current grant and handles participant consent. AnchorDesk records the requester, handoff ID, timestamps and resulting session ID and state. It sends a workspace-derived opaque ticket reference to Flyw8t. The browser resume address appears only when the staff member starts a handoff.
+
+Use two disposable workspaces to verify the complete login, final staff seat, handoff, consent, screen view, recording of session reference, grant revocation and session closure. Public enrollment remains gated on that evidence.
+
 ## Relay desired support grants
 
 Set `HOSTED_SUPPORT_GRANT_READ_TOKEN` to a dedicated per-workspace value of `adkgr_` followed by at least 32 URL-safe characters. The separate registry worker reads the internal backend Service over its restricted network. The web ingress does not proxy that route. Send the credential in an `Authorization: Bearer` header to `GET /internal/hosted/v1/support-grants?after=0&limit=100`.

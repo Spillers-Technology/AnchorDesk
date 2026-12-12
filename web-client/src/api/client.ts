@@ -83,6 +83,7 @@ export interface AuthUser {
   email: string | null;
   role: "admin" | "technician" | "readonly" | "workspace_owner";
   hostedWorkspace?: true;
+  hostedSupport?: true;
   staffSeatLimit?: number;
   attendedScreenView?: boolean;
   authProvider: string;
@@ -696,6 +697,22 @@ export function listTickets(filters: TicketFilters = {}) {
     if (value !== "") params.set(`cf.${key}`, String(value));
   }
   return request<TicketPage>(`/tickets?${params}`);
+}
+
+export interface AttendedSupportHandoff {
+  id: string;
+  actor: string;
+  sessionId: string | null;
+  state: string;
+  statusUnavailable?: boolean;
+}
+
+export function listAttendedSupport(ticketId: number) {
+  return request<AttendedSupportHandoff[]>(`/tickets/${ticketId}/attended-support`);
+}
+
+export function prepareAttendedSupport(ticketId: number) {
+  return request<{ id: string; resumeUrl: string }>(`/tickets/${ticketId}/attended-support`, { method: "POST" });
 }
 
 export function getTicket(id: number) {

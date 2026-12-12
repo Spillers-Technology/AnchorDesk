@@ -189,6 +189,23 @@ model HostedWorkspace {
   @@map("hosted_workspace")
 }
 
+// Durable correlation for a Flyw8t handoff. Resume/consent URLs stay ephemeral.
+model HostedSupportHandoff {
+  id          String   @id @db.Uuid
+  ticketId    Int      @map("ticket_id")
+  requestedBy Int      @map("requested_by")
+  actor       String   @db.VarChar(150)
+  sessionId   String?  @db.Uuid @map("session_id")
+  state       String   @db.VarChar(32)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@map("hosted_support_handoffs")
+}
+
 // Last desired grant per verified identity. False rows survive user deletion.
 model HostedSupportGrant {
   issuer   String
@@ -443,6 +460,8 @@ model Ticket {
   // (Postgres treats NULLs as distinct, so legacy unattached rows are not
   // constrained against each other — the boot migration attaches them, and new
   // ingests always record their resolved connection.)
+  hostedSupportHandoffs HostedSupportHandoff[]
+
   @@unique([externalId, externalProvider, syncConnectionId])
   @@index([syncConnectionId])
   @@index([syncJobId])

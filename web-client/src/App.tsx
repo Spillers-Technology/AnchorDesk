@@ -198,6 +198,7 @@ function App() {
     canWrite,
     hostedWorkspace,
     attendedScreenView: user?.attendedScreenView,
+    hostedSupport: user?.hostedSupport,
   };
   useEffect(() => {
     if (!user) return;
