@@ -26,11 +26,13 @@ export async function createWorkspaceForOwner(
     }
     if (await tx.hostedWorkspace.count() >= admission.maximum) throw new RegistrationFullError();
     const id = randomUUID();
-    const created = await tx.hostedWorkspace.create({
-      data: { id, name: name.trim(), ownerIssuer: owner.issuer, ownerSubject: owner.subject },
-      select: { id: true, name: true, status: true },
-    });
-    await tx.provisioningOutbox.create({ data: { workspaceId: id }, select: { id: true } });
+    // Prisma create() supplies defaulted fields such as status. Only the
+    // database and worker may set those columns, so insert the exact inputs.
+    const [created] = await tx.$queryRaw<WorkspaceSummary[]>`
+      INSERT INTO hosted_workspaces (id, name, owner_issuer, owner_subject)
+      VALUES (${id}::uuid, ${name.trim()}, ${owner.issuer}, ${owner.subject})
+      RETURNING id, name, status`;
+    await tx.$executeRaw`INSERT INTO provisioning_outbox (workspace_id) VALUES (${id}::uuid)`;
     return created;
   }, { isolationLevel: 'ReadCommitted' });
 }
