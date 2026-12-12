@@ -31,7 +31,7 @@ const badgePop = keyframes`
  * history over REST, then stays current via the shared realtime socket so new
  * notifications appear without a refresh.
  */
-export default function NotificationBell({ onOpenTicket }: { onOpenTicket?: (ticketId: number) => void }) {
+export default function NotificationBell({ onOpenTicket, live = true }: { onOpenTicket?: (ticketId: number) => void; live?: boolean }) {
   const [items, setItems] = useState<api.NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -44,6 +44,7 @@ export default function NotificationBell({ onOpenTicket }: { onOpenTicket?: (tic
 
   useEffect(() => {
     load();
+    if (!live) return;
     return subscribeRealtime((event) => {
       if (event.type === "notification") {
         setItems((prev) => [event.notification, ...prev].slice(0, 50));
@@ -53,7 +54,7 @@ export default function NotificationBell({ onOpenTicket }: { onOpenTicket?: (tic
         popTimeout.current = setTimeout(() => setJustArrived(false), 400);
       }
     });
-  }, []);
+  }, [live]);
 
   useEffect(() => () => clearTimeout(popTimeout.current), []);
 

@@ -21,6 +21,7 @@ import { FastifyInstance, FastifyReply, FastifyRequest, preHandlerHookHandler } 
 import * as oidc from 'openid-client';
 import { UserRole } from '@prisma/client';
 import { config } from '../config/config';
+import { HOSTED_STAFF_LIMIT } from '../repositories/hostedWorkspaceRepository';
 import { resolveScopedSession, SESSION_COOKIE } from '../services/auth/sessions';
 import { getAuthSettings } from '../services/auth/authConfig';
 import * as userRepo from '../repositories/userRepository';
@@ -40,6 +41,9 @@ export interface AuthUser {
   email: string | null;
   role: UserRole;
   authProvider: string;
+  hostedWorkspace?: true;
+  staffSeatLimit?: number;
+  attendedScreenView?: boolean;
   themePref: string | null;
   /** Ordered Kanban board statuses to show; null = all statuses. */
   kanbanColumns: string[] | null;
@@ -135,6 +139,7 @@ function toAuthUser(u: {
   email: string | null;
   role: UserRole;
   authProvider: string;
+  attendedScreenView?: boolean;
   themePref?: string | null;
   kanbanColumns?: unknown;
 }): AuthUser {
@@ -145,6 +150,11 @@ function toAuthUser(u: {
     email: u.email,
     role: u.role,
     authProvider: u.authProvider,
+    ...(config.hostedWorkspaceId && {
+      hostedWorkspace: true as const,
+      staffSeatLimit: HOSTED_STAFF_LIMIT,
+      attendedScreenView: userRepo.canHoldAttendedScreenView(u.role) && u.attendedScreenView === true,
+    }),
     themePref: u.themePref ?? null,
     kanbanColumns: Array.isArray(u.kanbanColumns)
       ? u.kanbanColumns.filter((value): value is string => typeof value === 'string')
@@ -234,6 +244,8 @@ export async function registerAuthHook(server: FastifyInstance) {
     if (sessionToken) {
       if (sessionPrincipal?.kind === 'staff') {
         const user = toAuthUser(sessionPrincipal.user);
+        if (config.hostedWorkspaceId &&
+            (user.authProvider !== 'local' || user.role === 'admin')) return unauthorized(request, reply);
         request.user = user;
         request.principal = { kind: 'staff', user };
         request.actorSub = sessionPrincipal.user.username;
@@ -246,7 +258,7 @@ export async function registerAuthHook(server: FastifyInstance) {
     //    (prefix-tagged, resolved locally) and OIDC access tokens (validated
     //    against the IdP). PATs are the cheaper, offline check, so try first.
     const authHeader = request.headers.authorization;
-    if (authHeader?.startsWith('Bearer ')) {
+    if (!config.hostedWorkspaceId && authHeader?.startsWith('Bearer ')) {
       const bearer = authHeader.slice(7);
 
       if (apiTokens.isPatFormat(bearer)) {

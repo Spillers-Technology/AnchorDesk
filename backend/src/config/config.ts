@@ -21,6 +21,10 @@ function parseAdminEmails(value: string | undefined): string[] {
 export const config = {
   serverPort: process.env.SERVER_PORT || 8060,
 
+  hostedWorkspaceId: process.env.HOSTED_WORKSPACE_ID?.trim().toLowerCase() || null,
+  hostedOwnerIssuer: process.env.HOSTED_WORKSPACE_OWNER_ISSUER || '',
+  hostedOwnerSubject: process.env.HOSTED_WORKSPACE_OWNER_SUBJECT || '',
+
   // Database (required)
   databaseUrl: process.env.DATABASE_URL || '',
 

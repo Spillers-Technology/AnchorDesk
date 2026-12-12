@@ -40,6 +40,7 @@ import { adminRoutes } from './routes/admin';
 import { companyRoutes } from './routes/companies';
 import { registerAuthHook } from './middleware/auth';
 import { bootstrapAuth } from './services/auth/bootstrap';
+import { bootstrapHostedWorkspace } from './repositories/hostedWorkspaceRepository';
 import { pruneExpiredSessions } from './services/auth/sessions';
 import { pruneExpiredCodes } from './services/auth/oauthProvider';
 import { pruneExpiredMagicLinks } from './services/auth/portalMagicLinks';
@@ -117,14 +118,8 @@ async function start() {
   // Requester-owned ticket activity; this plugin has a separate principal guard
   // and an encapsulated no-store response boundary.
   server.register(portalRoutes);
-  // OAuth 2.0 authorization server for MCP clients (DCR + authorize + token).
-  server.register(oauthRoutes);
-  // Personal access tokens (self-service) — used by MCP / programmatic clients.
-  server.register(apiTokenRoutes);
-  // Admin: user management + auth settings (admin role required).
+  // Local user management is available to the hosted workspace owner.
   server.register(userRoutes);
-  // Admin: integrations (SMTP/CW/Tactical settings + IMAP mailboxes).
-  server.register(integrationRoutes);
   // Interface preferences (read by all authed users; written by admins).
   server.register(uiSettingsRoutes);
   server.register(portalSettingsRoutes);
@@ -163,28 +158,25 @@ async function start() {
   server.register(timeRoutes);
   // Manager reporting + TIME day/ticket drill-downs over the 2.7 fact spine.
   server.register(reportRoutes);
-  // Devices (local-first asset records + ticket linking)
-  server.register(deviceRoutes);
-  // Probes (netviz scanner registration + inbound device ingest)
-  server.register(probeRoutes);
-  // Scripts / RMM (Tactical device sync + run/schedule scripts on devices)
-  server.register(scriptRoutes);
-  // Outbound mail (SMTP relay) — send from a ticket, mail status for admin
+  if (!config.hostedWorkspaceId) {
+    server.register(oauthRoutes);
+    server.register(apiTokenRoutes);
+    server.register(integrationRoutes);
+    server.register(deviceRoutes);
+    server.register(probeRoutes);
+    server.register(scriptRoutes);
+    server.register(mailConfigRoutes);
+    server.register(cwRoutes);
+    server.register(syncRoutes);
+    server.register(syncScopeRoutes);
+    server.register(connectionRoutes);
+    server.register(mcpRoutes);
+    server.register(wsRoutes);
+  }
+  // Outbound ticket email is tenant-bounded by the deployment's relay policy.
   server.register(mailRoutes);
-  // Mail config: send-from identities + boilerplate templates
-  server.register(mailConfigRoutes);
-  // ConnectWise passthrough routes (auto-disabled when CWM_* env vars are absent)
-  server.register(cwRoutes);
-  // Sync management (trigger runs, view providers, view log)
-  server.register(syncRoutes);
-  server.register(syncScopeRoutes);
-  server.register(connectionRoutes);
   // Health check
   server.register(pingRoutes);
-  // MCP server — SSE transport at /mcp/sse, messages at /mcp/messages
-  server.register(mcpRoutes);
-  // WebSocket live-update channel at /ws
-  server.register(wsRoutes);
 
   // Graceful shutdown — close HTTP server then disconnect Prisma
   const shutdown = async () => {
@@ -194,6 +186,9 @@ async function start() {
   };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
+
+  // Check the immutable database binding before hydration or background work.
+  await bootstrapHostedWorkspace();
 
   // Upgrade legacy single-provider device identities before serving requests.
   const backfilledRefs = await backfillLegacyExternalRefs();
@@ -226,7 +221,9 @@ async function start() {
   }
 
   // First-boot auth bootstrap (create admin if users table empty).
-  await bootstrapAuth(server.log).catch((err) => server.log.error({ err }, 'Auth bootstrap failed'));
+  if (!config.hostedWorkspaceId) {
+    await bootstrapAuth(server.log).catch((err) => server.log.error({ err }, 'Auth bootstrap failed'));
+  }
 
   // Wire the WebSocket hub + notification service to the in-process event bus.
   initWsHub();
@@ -240,13 +237,13 @@ async function start() {
   server.log.info(`anchordesk backend listening on :${config.serverPort}`);
 
   // Poll for due scheduled script jobs + inbound email-to-ticket.
-  startScriptScheduler(server.log);
-  startImapScheduler(server.log);
-  // Evaluate SLA timers; emit at-risk / breach events to the live layer.
+  if (!config.hostedWorkspaceId) {
+    startScriptScheduler(server.log);
+    startImapScheduler(server.log);
+    startSyncScheduler(server.log);
+    startNetVizSync(server.log);
+  }
   startSlaScheduler(server.log);
-  // Reconcile enabled external ticket providers (ConnectWise / Jira).
-  startSyncScheduler(server.log);
-  startNetVizSync(server.log);
 
   // Sweep expired sessions + spent OAuth auth codes hourly.
   setInterval(() => {

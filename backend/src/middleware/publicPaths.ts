@@ -32,7 +32,7 @@ const PUBLIC_PORTAL_AUTH = new Set([
 
 export function isPublic(url: string, method?: string): boolean {
   const path = url.split('?')[0];
-  if (path === '/ping') return true;
+  if (path === '/ping' || path === '/ping/hosted-workspace') return true;
   if (path.startsWith('/probe/')) return true;
   if (path === '/.well-known/oauth-protected-resource') return true;
   if (path.startsWith('/.well-known/oauth-protected-resource/')) return true;

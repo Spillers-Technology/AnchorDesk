@@ -236,7 +236,7 @@ function timeReportCsv(result: reports.ReportResult<reports.CompanyTimeLogged[]>
 
 export async function reportRoutes(server: FastifyInstance) {
   const staffOnly = {
-    preHandler: requireRole('admin', 'technician', 'readonly'),
+    preHandler: requireRole('admin', 'technician', 'readonly', 'workspace_owner'),
   };
   const adminOnly = { preHandler: requireRole('admin') };
 

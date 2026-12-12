@@ -301,16 +301,18 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
       setContactId((tt.contactId as number) ?? "");
       if (tt.companyId) api.getCompany(tt.companyId).then((c) => setContacts(c.contacts ?? [])).catch(() => setContacts([]));
     }).catch(() => setFull(null));
-    reloadDevices();
+    if (!currentUser?.hostedWorkspace) {
+      reloadDevices();
+      api.listTicketScriptJobs(id).then((j) => setJobs(j as any[])).catch(() => setJobs([]));
+      api.getMailStatus().then((m) => setMailConfigured(m.configured)).catch(() => setMailConfigured(false));
+      api.listDevices({ pageSize: 500 }).then((d) => setAllDevices(d as any[])).catch(() => setAllDevices([]));
+    }
     reloadTime();
     reloadAttachments();
     api.listLabels().then(setAllLabels).catch(() => setAllLabels([]));
-    api.listTicketScriptJobs(id).then((j) => setJobs(j as any[])).catch(() => setJobs([]));
-    api.getMailStatus().then((m) => setMailConfigured(m.configured)).catch(() => setMailConfigured(false));
     api.listAssignees().then(setAssignees).catch(() => setAssignees([]));
     api.listTeams().then(setTeams).catch(() => setTeams([]));
     api.listCustomFields().then(setCustomFieldDefs).catch(() => setCustomFieldDefs([]));
-    api.listDevices({ pageSize: 500 }).then((d) => setAllDevices(d as any[])).catch(() => setAllDevices([]));
     api.listCompanies().then(setCompanies).catch(() => setCompanies([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, ticket.localId]);
@@ -650,7 +652,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
           </Alert>
         )}
         {relationError && <Alert severity="error" sx={{ mb: 2 }}>{relationError}</Alert>}
-        {ticket.localId != null && effectiveMergedIntoId == null && (
+        {!currentUser?.hostedWorkspace && ticket.localId != null && effectiveMergedIntoId == null && (
           <SyncScopeBar
             ticketId={ticket.localId}
             ticket={full}
@@ -1000,8 +1002,11 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
             {/* Time tracking */}
             <TimeCard minutes={timeMinutes} entries={timeEntries} onLog={logTime} onLogRange={logTimeRange} onDelete={deleteTimeEntry} onEdit={editTimeEntry} />
 
+            {currentUser?.hostedWorkspace && currentUser?.attendedScreenView && (
+              <Alert severity="info" sx={{ mt: 2 }}>Your workspace owner granted attended screen view. Flyw8t connection pending.</Alert>
+            )}
             {/* Linked devices */}
-            <Card sx={{ mt: 2 }}>
+            {!currentUser?.hostedWorkspace && <Card sx={{ mt: 2 }}>
               <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
                 <Typography variant="subtitle2" gutterBottom sx={{
                   color: "text.secondary"
@@ -1124,7 +1129,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
                   />
                 )}
               </CardContent>
-            </Card>
+            </Card>}
 
             {/* Attachments */}
             {ticket.localId != null && (

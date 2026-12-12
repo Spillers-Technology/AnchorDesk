@@ -33,7 +33,7 @@ import TicketSyncPanel from "./admin/TicketSyncPanel";
  * Panels are built from the kit in `admin/kit.tsx`; navigation metadata lives
  * in `admin/nav.tsx`.
  */
-export default function AdminView({ onOpenTickets, onOpenTicket }: { onOpenTickets?: () => void; onOpenTicket?: (ticketId: number) => void }) {
+export default function AdminView({ workspaceOnly, onOpenTickets, onOpenTicket }: { workspaceOnly?: boolean; onOpenTickets?: () => void; onOpenTicket?: (ticketId: number) => void }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const raw = searchParams.get("admin") as AdminSection | null;
   const section: AdminSection = raw && NAV_IDS.has(raw) ? raw : "overview";
@@ -54,6 +54,8 @@ export default function AdminView({ onOpenTickets, onOpenTicket }: { onOpenTicke
     const top = contentRef.current?.getBoundingClientRect().top ?? 0;
     if (top < 0) contentRef.current?.scrollIntoView({ block: "start" });
   }, [section]);
+
+  if (workspaceOnly) return <AdminToastProvider><UsersPanel hostedWorkspace /></AdminToastProvider>;
 
   return (
     <AdminToastProvider>

@@ -27,6 +27,7 @@ const baseUser: User = {
   email: 'alice@example.com',
   role: 'admin',
   isActive: true,
+  attendedScreenView: false,
   totpSecret: 'BASE32SECRET',
   totpEnabled: true,
   totpRecovery: ['hash1', 'hash2'],
