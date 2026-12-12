@@ -1,4 +1,3 @@
-import cookie from '@fastify/cookie';
 import Fastify from 'fastify';
 import { config } from '../config/config';
 import { prisma } from '../db/prisma';
@@ -63,7 +62,12 @@ suite('isolated hosted workspace', () => {
       data: { id: WORKSPACE, ownerUserId: owner.id, ownerIssuer: config.hostedOwnerIssuer, ownerSubject: config.hostedOwnerSubject },
     });
     ownerCookie = await session(owner.id);
-    await app.register(cookie);
+    // Fastify's cookie plugin loads an ESM dependency dynamically. Provision an
+    // opaque cookie for the real session lookup without loading that plugin in Jest.
+    app.addHook('onRequest', async (request) => {
+      const match = /(?:^|; )mt_session=([a-f0-9]+)(?:;|$)/.exec(request.headers.cookie ?? '');
+      request.cookies = match ? { [SESSION_COOKIE]: match[1] } : {};
+    });
     await registerAuthHook(app);
     await app.register(userRoutes);
     await app.register(authRoutes);
