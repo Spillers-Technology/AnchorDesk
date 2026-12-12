@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.12.1 — Hosted workspace access
+
+- Introduce isolated hosted workspaces with an owner, 20 individually signed-in staff seats and explicit attended screen-view grants.
+- Accept brokered OIDC sign-in for authorized staff with signed MFA assurance. Google and Microsoft require separately configured identity sources.
+- Add expiring staff invitations with recipient verification and ticket-linked attended support.
+- Publish workspace-specific permission changes on a private grant feed for Flyw8t reconciliation.
+
 ## 2.12.0 — 2026-11-29 — Large ticket attachments
 
 - Admin → Integrations → Attachment storage now has a per-file limit of 1–2,048 MiB. Existing installs default to 25 MiB. The limit covers technician and customer uploads.
