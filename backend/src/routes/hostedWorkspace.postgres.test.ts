@@ -224,6 +224,16 @@ suite('isolated hosted workspace', () => {
     expect(await prisma.session.count({ where: { userId: ownerId } })).toBe(0);
     expect((await app.inject({ url: '/auth/config' })).json()).toEqual({ local: false, oidc: true, saml: false });
 
+    config.hostedOidcSocialProviders = ['google', 'unknown', 'microsoft'];
+    expect((await app.inject({ url: '/auth/config' })).json().socialProviders).toEqual(['google', 'microsoft']);
+    const cancelled = await app.inject({
+      url: '/auth/oidc/callback?error=access_denied&state=state',
+      headers: { 'x-test-oidc-tx': SIMULATED_SIGNED_TX },
+    });
+    expect(cancelled.headers.location).toBe(config.appBaseUrl + '/?authError=cancelled');
+    expect(cancelled.headers['set-cookie']).toBeUndefined();
+    expect(await prisma.session.count({ where: { userId: ownerId } })).toBe(0);
+
     const owner = await callback(correct);
     expect(owner.statusCode).toBe(302);
     expect(await prisma.session.count({ where: { userId: ownerId } })).toBe(1);

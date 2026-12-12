@@ -38,7 +38,9 @@ export default function LoginView({ onAuthenticated }: { onAuthenticated: (u: ap
     api.getSetupStatus().then((s) => setSetupNeeded(s.needed)).catch(() => setSetupNeeded(false));
     // Surface an SSO callback error passed back as ?authError=...
     const p = new URLSearchParams(window.location.search);
-    if (p.get("authError")) setError(`SSO login failed (${p.get("authError")}). Please try again.`);
+    const authError = p.get("authError");
+    if (authError === "cancelled") setError("Sign-in was cancelled. You can start again when ready.");
+    else if (authError) setError("Single sign-on failed. Please try again.");
   }, []);
 
   const run = async (fn: () => Promise<void>) => {
@@ -178,7 +180,11 @@ export default function LoginView({ onAuthenticated }: { onAuthenticated: (u: ap
               )}
               {(opts.oidc || opts.saml) && opts.local && <Divider>or</Divider>}
               {opts.oidc && (
-                <Button variant="outlined" href="/api/auth/oidc/login">Sign in with SSO (OIDC)</Button>
+                <Button variant="outlined" href="/api/auth/oidc/login">
+                  {opts.socialProviders?.length
+                    ? `Continue with ${opts.socialProviders.map((p) => p === "google" ? "Google" : "Microsoft").join(" or ")}`
+                    : "Sign in with SSO (OIDC)"}
+                </Button>
               )}
               {opts.saml && (
                 <Button variant="outlined" href="/api/auth/saml/login">Sign in with SSO (SAML)</Button>
