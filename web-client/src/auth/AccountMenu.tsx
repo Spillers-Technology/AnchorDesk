@@ -66,7 +66,7 @@ export default function AccountMenu() {
       <Menu anchorEl={anchor} open={!!anchor} onClose={close}>
         <Box sx={{ px: 2, py: 1 }}>
           <Typography variant="subtitle2">{user.displayName || user.username}</Typography>
-          <Chip size="small" label={user.role} sx={{ mt: 0.5 }} />
+          <Chip size="small" label={user.role === "workspace_owner" ? "Workspace owner" : user.role} sx={{ mt: 0.5 }} />
         </Box>
         <Divider />
         {user.authProvider === "local" && (
@@ -85,10 +85,10 @@ export default function AccountMenu() {
           <ListItemIcon><DrawIcon fontSize="small" /></ListItemIcon>
           Email signature
         </MenuItem>
-        <MenuItem onClick={() => { setTokOpen(true); close(); }}>
+        {!user.hostedWorkspace && <MenuItem onClick={() => { setTokOpen(true); close(); }}>
           <ListItemIcon><KeyIcon fontSize="small" /></ListItemIcon>
           API tokens
-        </MenuItem>
+        </MenuItem>}
         <MenuItem onClick={() => { setThemeOpen(true); close(); }}>
           <ListItemIcon><PaletteIcon fontSize="small" /></ListItemIcon>
           Appearance

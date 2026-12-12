@@ -9,6 +9,7 @@ import { AuthProvider, Prisma, User, UserRole } from '@prisma/client';
 import { prisma } from '../db/prisma';
 import * as audit from './auditRepository';
 import { config } from '../config/config';
+import { assertStaffSeat, HOSTED_STAFF_LIMIT, withHostedStaffLock } from './hostedWorkspaceRepository';
 
 /** Whether an SSO identity's email is in the AUTH_ADMIN_EMAILS allowlist. */
 function isAllowlistedAdmin(email?: string | null): boolean {
@@ -16,14 +17,26 @@ function isAllowlistedAdmin(email?: string | null): boolean {
 }
 
 /** Shape safe to send to clients — never includes secrets (password/TOTP). */
-export type PublicUser = Omit<User, 'passwordHash' | 'totpSecret' | 'totpRecovery'> & {
+export type PublicUser = Omit<User, 'passwordHash' | 'totpSecret' | 'totpRecovery' | 'attendedScreenView'> & {
   hasPassword: boolean;
   mfaEnabled: boolean;
+  hostedWorkspace?: true;
+  staffSeatLimit?: number;
+  attendedScreenView?: boolean;
 };
 
 export function toPublic(u: User): PublicUser {
-  const { passwordHash, totpSecret, totpRecovery, ...rest } = u;
-  return { ...rest, hasPassword: !!passwordHash, mfaEnabled: u.totpEnabled };
+  const { passwordHash, totpSecret, totpRecovery, attendedScreenView, ...rest } = u;
+  return {
+    ...rest,
+    hasPassword: !!passwordHash,
+    mfaEnabled: u.totpEnabled,
+    ...(config.hostedWorkspaceId && {
+      hostedWorkspace: true as const,
+      staffSeatLimit: HOSTED_STAFF_LIMIT,
+      attendedScreenView: u.isActive && u.role === 'technician' && attendedScreenView === true,
+    }),
+  };
 }
 
 export function list(): Promise<User[]> {
@@ -54,7 +67,20 @@ export interface CreateLocalInput {
 }
 
 export async function createLocal(input: CreateLocalInput, actor: string): Promise<User> {
-  const user = await prisma.user.create({
+  if (config.hostedWorkspaceId) {
+    if (input.role && input.role !== 'technician' && input.role !== 'readonly') {
+      throw new HostedStaffValidationError('Only technician and read-only staff accounts can be added');
+    }
+    return withHostedStaffLock(async (db) => {
+      await assertStaffSeat(db);
+      return insertLocal(input, actor, db);
+    });
+  }
+  return insertLocal(input, actor, prisma);
+}
+
+async function insertLocal(input: CreateLocalInput, actor: string, db: Prisma.TransactionClient): Promise<User> {
+  const user = await db.user.create({
     data: {
       authProvider: 'local',
       username: input.username.trim().toLowerCase(),
@@ -71,7 +97,7 @@ export async function createLocal(input: CreateLocalInput, actor: string): Promi
     action: 'create',
     changedBy: actor,
     newValue: { username: user.username, role: user.role, authProvider: 'local' },
-  });
+  }, db);
   return user;
 }
 
@@ -91,6 +117,7 @@ export async function upsertSso(opts: {
   email?: string | null;
   defaultRole?: UserRole;
 }): Promise<User> {
+  if (config.hostedWorkspaceId) throw new Error('SSO is disabled for hosted workspaces');
   const forceAdmin = isAllowlistedAdmin(opts.email);
   return prisma.user.upsert({
     where: { authProvider_subject: { authProvider: opts.provider, subject: opts.subject } },
@@ -119,21 +146,50 @@ export interface UpdateUserInput {
   email?: string;
   role?: UserRole;
   isActive?: boolean;
+  attendedScreenView?: boolean;
 }
 
+export class HostedStaffValidationError extends Error {}
+
 export async function update(id: number, input: UpdateUserInput, actor: string): Promise<User> {
-  const before = await prisma.user.findUnique({ where: { id } });
+  if (config.hostedWorkspaceId) {
+    return withHostedStaffLock((db) => updateUser(id, input, actor, db));
+  }
+  return updateUser(id, input, actor, prisma);
+}
+
+async function updateUser(id: number, input: UpdateUserInput, actor: string, db: Prisma.TransactionClient) {
+  const before = await db.user.findUnique({ where: { id } });
   const data: Prisma.UserUpdateInput = {};
   if (input.displayName !== undefined) data.displayName = input.displayName;
   if (input.email !== undefined) data.email = input.email.trim().toLowerCase() || null;
   if (input.role !== undefined) data.role = input.role;
   if (input.isActive !== undefined) data.isActive = input.isActive;
 
-  const user = await prisma.user.update({ where: { id }, data });
+  const hosted = !!config.hostedWorkspaceId;
+  if (hosted && before) {
+    if (input.role && input.role !== 'technician' && input.role !== 'readonly') {
+      throw new HostedStaffValidationError('Invalid role for a workspace staff account');
+    }
+    if (before.role === 'workspace_owner' && (input.role !== undefined || input.isActive === false)) {
+      throw new HostedStaffValidationError('The workspace owner must remain active');
+    }
+    if (!before.isActive && input.isActive === true) await assertStaffSeat(db);
+
+    const eligible = (input.isActive ?? before.isActive) && (input.role ?? before.role) === 'technician';
+    if (input.attendedScreenView === true && !eligible) {
+      throw new HostedStaffValidationError('Attended screen view requires an active technician account');
+    }
+    data.attendedScreenView = eligible
+      ? input.attendedScreenView ?? before.attendedScreenView
+      : false;
+  }
+
+  const user = await db.user.update({ where: { id }, data });
 
   // Deactivating a user kills their live sessions immediately.
   if (input.isActive === false) {
-    await prisma.session.deleteMany({ where: { userId: id } });
+    await db.session.deleteMany({ where: { userId: id } });
   }
 
   await audit.record({
@@ -141,9 +197,17 @@ export async function update(id: number, input: UpdateUserInput, actor: string):
     entityId: id,
     action: 'update',
     changedBy: actor,
-    oldValue: before ? { role: before.role, isActive: before.isActive } : null,
-    newValue: { role: user.role, isActive: user.isActive },
-  });
+    oldValue: before ? {
+      role: before.role,
+      isActive: before.isActive,
+      ...(hosted && { attendedScreenView: before.attendedScreenView }),
+    } : null,
+    newValue: {
+      role: user.role,
+      isActive: user.isActive,
+      ...(hosted && { attendedScreenView: user.attendedScreenView }),
+    },
+  }, db);
   return user;
 }
 
@@ -204,7 +268,10 @@ export function setKanbanColumns(id: number, kanbanColumns: string[] | null): Pr
 /** Active users who can own a ticket (admins + technicians). For the assignee picker. */
 export function listAssignable(): Promise<User[]> {
   return prisma.user.findMany({
-    where: { isActive: true, role: { in: ['admin', 'technician'] } },
+    where: {
+      isActive: true,
+      role: { in: config.hostedWorkspaceId ? ['workspace_owner', 'technician'] : ['admin', 'technician'] },
+    },
     orderBy: [{ displayName: 'asc' }, { username: 'asc' }],
   });
 }

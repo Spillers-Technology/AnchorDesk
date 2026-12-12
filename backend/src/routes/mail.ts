@@ -1,5 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { mailTransport } from '../services/mail/SmtpMailTransport';
+import { config } from '../config/config';
 import { getSmtp } from '../services/settingsService';
 import * as ticketMail from '../services/mail/ticketMail';
 import * as userRepo from '../repositories/userRepository';
@@ -9,6 +10,7 @@ interface IdParam { id: string }
 export async function mailRoutes(server: FastifyInstance) {
   // Mail config status for the admin UI (never returns credentials).
   server.get('/mail/status', async (_req: FastifyRequest, reply: FastifyReply) => {
+    if (config.hostedWorkspaceId) return reply.send({ configured: false });
     const smtp = await getSmtp();
     return reply.send({
       configured: await mailTransport.isConfigured(),
@@ -22,6 +24,7 @@ export async function mailRoutes(server: FastifyInstance) {
   // Send an email from a ticket. Threading + recording the correspondence as an
   // `email` note is handled by the ticketMail service (see services/mail/ticketMail).
   server.post('/tickets/:id/email', async (req: FastifyRequest<{ Params: IdParam }>, reply: FastifyReply) => {
+    if (config.hostedWorkspaceId) return reply.status(403).send({ error: 'Outbound ticket email is disabled during hosted beta' });
     if (!(await mailTransport.isConfigured())) {
       return reply.status(503).send({ error: 'SMTP is not configured' });
     }

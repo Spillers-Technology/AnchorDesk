@@ -147,11 +147,12 @@ export async function authRoutes(server: FastifyInstance) {
 
   server.get('/auth/setup-status', async (_req, reply) => {
     const settings = await getAuthSettings();
-    const needed = settings.localEnabled && (await userRepo.count()) === 0;
+    const needed = !config.hostedWorkspaceId && settings.localEnabled && (await userRepo.count()) === 0;
     return reply.send({ needed });
   });
 
   server.post('/auth/setup', loginThrottle, async (req: FastifyRequest, reply: FastifyReply) => {
+    if (config.hostedWorkspaceId) return reply.status(403).send({ error: 'Hosted setup is managed by the platform' });
     const settings = await getAuthSettings();
     if (!settings.localEnabled) return reply.status(403).send({ error: 'Local accounts are disabled — sign in with SSO instead' });
     if ((await userRepo.count()) > 0) return reply.status(403).send({ error: 'Setup is already complete — sign in instead' });
@@ -191,7 +192,7 @@ export async function authRoutes(server: FastifyInstance) {
     // Always run a hash comparison to keep timing uniform whether or not the
     // user exists; never reveal which of username/password was wrong.
     const ok = await verifyPassword(password, user?.passwordHash ?? '$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinv');
-    if (!user || !ok || !user.isActive) {
+    if (!user || !ok || !user.isActive || (config.hostedWorkspaceId && user.role === 'admin')) {
       return reply.status(401).send({ error: 'Invalid credentials' });
     }
 
@@ -494,6 +495,7 @@ export async function authRoutes(server: FastifyInstance) {
 
   // ─── OIDC SSO ───────────────────────────────────────────────────────────────
   server.get('/auth/oidc/login', async (_req: FastifyRequest, reply: FastifyReply) => {
+    if (config.hostedWorkspaceId) return reply.status(404).send();
     try {
       const { url, state, nonce, codeVerifier } = await oidcService.startLogin();
       reply.setCookie(OIDC_TX_COOKIE, JSON.stringify({ state, nonce, codeVerifier }), txCookieOptions(600));
@@ -504,6 +506,7 @@ export async function authRoutes(server: FastifyInstance) {
   });
 
   server.get('/auth/oidc/callback', async (req: FastifyRequest, reply: FastifyReply) => {
+    if (config.hostedWorkspaceId) return reply.status(404).send();
     const raw = req.cookies?.[OIDC_TX_COOKIE];
     const unsigned = raw ? req.unsignCookie(raw) : { valid: false, value: null };
     if (!unsigned.valid || !unsigned.value) {
@@ -538,6 +541,7 @@ export async function authRoutes(server: FastifyInstance) {
 
   // ─── SAML SSO ─────────────────────────────────────────────────────────────────
   server.get('/auth/saml/login', async (_req: FastifyRequest, reply: FastifyReply) => {
+    if (config.hostedWorkspaceId) return reply.status(404).send();
     try {
       const url = await samlService.startLogin('/');
       return reply.redirect(url);
@@ -548,6 +552,7 @@ export async function authRoutes(server: FastifyInstance) {
 
   // ACS endpoint — the IdP POSTs the signed SAMLResponse here (form-encoded).
   server.post('/auth/saml/callback', async (req: FastifyRequest, reply: FastifyReply) => {
+    if (config.hostedWorkspaceId) return reply.status(404).send();
     try {
       const body = (req.body ?? {}) as { SAMLResponse?: string };
       if (!body.SAMLResponse) return reply.status(400).send({ error: 'Missing SAMLResponse' });
@@ -571,6 +576,7 @@ export async function authRoutes(server: FastifyInstance) {
   });
 
   server.get('/auth/saml/metadata', async (_req: FastifyRequest, reply: FastifyReply) => {
+    if (config.hostedWorkspaceId) return reply.status(404).send();
     try {
       const xml = await samlService.metadata();
       return reply.type('application/xml').send(xml);

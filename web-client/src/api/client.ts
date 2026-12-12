@@ -81,7 +81,10 @@ export interface AuthUser {
   username: string;
   displayName: string | null;
   email: string | null;
-  role: "admin" | "technician" | "readonly";
+  role: "admin" | "technician" | "readonly" | "workspace_owner";
+  hostedWorkspace?: true;
+  staffSeatLimit?: number;
+  attendedScreenView?: boolean;
   authProvider: string;
   themePref: string | null;
   /** Ordered Kanban statuses selected by this user; null uses the default board. */
@@ -377,7 +380,7 @@ export function createUser(data: {
 
 export function updateUser(
   id: number,
-  data: { displayName?: string; email?: string; role?: string; isActive?: boolean }
+  data: { displayName?: string; email?: string; role?: string; isActive?: boolean; attendedScreenView?: boolean }
 ) {
   return request<ManagedUser>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(data) });
 }

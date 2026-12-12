@@ -43,7 +43,7 @@ const ROLES = [
 ];
 const MIN_PASSWORD = 10;
 
-export default function UsersPanel() {
+export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspace?: boolean }) {
   const { data, loading, error, reload } = useAsync(() => api.listUsers());
   const toast = useAdminToast();
   const isPhone = useIsPhone();
@@ -61,13 +61,19 @@ export default function UsersPanel() {
 
   const users = data ?? [];
   const shown = users.filter((u) => rowMatches(q, [u.username, u.displayName, u.email, u.role]));
+  const activeCount = users.filter((u) => u.isActive).length;
+  const seatLimit = hostedWorkspace ? users.find((u) => u.staffSeatLimit)?.staffSeatLimit : undefined;
+  const full = seatLimit !== undefined && activeCount >= seatLimit;
+  const roles = hostedWorkspace ? ROLES.filter((r) => r.id !== "admin") : ROLES;
   const admins = users.filter((u) => u.role === "admin" && u.isActive).length;
   const withoutMfa = users.filter((u) => u.isActive && u.authProvider === "local" && !u.mfaEnabled).length;
 
   /** One user's controls, laid out as a table row on desktop and a card on phones. */
   const controlsFor = (u: api.ManagedUser) => {
     const name = u.displayName || u.username;
+    const owner = u.role === "workspace_owner";
     const lastAdmin = u.role === "admin" && u.isActive && admins <= 1;
+    const protectedUser = owner || lastAdmin;
     return {
       identity: (
         <Stack direction="row" spacing={1.25} sx={{ alignItems: "center", minWidth: 0 }}>
@@ -81,7 +87,7 @@ export default function UsersPanel() {
         </Stack>
       ),
       provider: <Chip size="small" variant="outlined" label={u.authProvider === "local" ? "Password" : u.authProvider.toUpperCase()} />,
-      role: (
+      role: owner ? <Chip size="small" label="Workspace owner" /> : (
         <Select
           size="small"
           value={u.role}
@@ -90,7 +96,7 @@ export default function UsersPanel() {
           inputProps={{ "aria-label": `Role for ${name}` }}
           sx={{ minWidth: 132, fontSize: 14 }}
         >
-          {ROLES.map((r) => <MenuItem key={r.id} value={r.id}>{r.label}</MenuItem>)}
+          {roles.map((r) => <MenuItem key={r.id} value={r.id}>{r.label}</MenuItem>)}
         </Select>
       ),
       mfa: u.mfaEnabled
@@ -98,12 +104,21 @@ export default function UsersPanel() {
         : u.authProvider === "local"
           ? <StatusChip tone="warning" label="MFA off" />
           : <StatusChip tone="neutral" label="MFA via IdP" title="Enforced by the identity provider, not AnchorDesk" />,
+      support: u.role === "technician" ? (
+        <Switch
+          checked={!!u.attendedScreenView}
+          disabled={!u.isActive}
+          onChange={(e) => void act(() => api.updateUser(u.id, { attendedScreenView: e.target.checked }),
+            e.target.checked ? `Attended screen view granted to ${name}` : `Attended screen view revoked for ${name}`)}
+          slotProps={{ input: { "aria-label": `Attended screen view for ${name}` } }}
+        />
+      ) : null,
       active: (
-        <Tooltip title={lastAdmin ? "The last active admin can't be deactivated" : ""}>
+        <Tooltip title={protectedUser ? "This account must remain active" : ""}>
           <span>
             <Switch
               checked={u.isActive}
-              disabled={lastAdmin}
+              disabled={protectedUser || (!u.isActive && full)}
               onChange={(e) => void act(() => api.updateUser(u.id, { isActive: e.target.checked }), e.target.checked ? `${name} can sign in again` : `${name} is deactivated`)}
               slotProps={{ input: { "aria-label": `${u.isActive ? "Deactivate" : "Activate"} ${name}` } }}
             />
@@ -117,9 +132,9 @@ export default function UsersPanel() {
               <IconButton aria-label={`Reset password for ${name}`} onClick={() => setResetting(u)}><KeyOutlined fontSize="small" /></IconButton>
             </Tooltip>
           )}
-          <Tooltip title={lastAdmin ? "The last active admin can't be deleted" : "Delete user"}>
+          <Tooltip title={protectedUser ? "This account must remain available" : "Delete user"}>
             <span>
-              <IconButton color="error" disabled={lastAdmin} aria-label={`Delete ${name}`} onClick={() => setDeleting(u)}><DeleteOutline fontSize="small" /></IconButton>
+              <IconButton color="error" disabled={protectedUser} aria-label={`Delete ${name}`} onClick={() => setDeleting(u)}><DeleteOutline fontSize="small" /></IconButton>
             </span>
           </Tooltip>
         </>
@@ -130,14 +145,17 @@ export default function UsersPanel() {
   return (
     <AdminPage
       icon={PeopleOutlined}
-      title="Users & Roles"
-      subtitle="Who can sign in, what they can change, and whether their account is protected by MFA."
+      title={hostedWorkspace ? "Staff access" : "Users & Roles"}
+      subtitle={hostedWorkspace
+        ? "Manage staff accounts and attended screen-view permissions. Flyw8t connection pending."
+        : "Who can sign in, what they can change, and whether their account is protected by MFA."}
       status={<>
-        <Chip size="small" label={`${users.filter((u) => u.isActive).length} active`} />
+        <Chip size="small" label={seatLimit === undefined ? `${activeCount} active` : `${activeCount} of ${seatLimit} staff seats used`} />
         {withoutMfa > 0 && <StatusChip tone="warning" label={`${withoutMfa} without MFA`} title="Local accounts that haven't enrolled a TOTP authenticator" />}
       </>}
-      actions={<Button variant="contained" startIcon={<PersonAddOutlined />} onClick={() => setCreating(true)}>Add user</Button>}
+      actions={<Button variant="contained" startIcon={<PersonAddOutlined />} disabled={full} onClick={() => setCreating(true)}>Add user</Button>}
     >
+      {full && <Alert severity="info">All staff seats are in use. Deactivate an account to free a seat.</Alert>}
       <PanelSearch value={q} onChange={setQ} placeholder="Filter users…" />
       {isPhone ? (
         <Stack spacing={1.25}>
@@ -159,6 +177,12 @@ export default function UsersPanel() {
                     <Box sx={{ flexGrow: 1 }}>{c.role}</Box>
                     {c.actions}
                   </Stack>
+                  {hostedWorkspace && c.support && (
+                    <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
+                      <Typography variant="body2">Attended screen view</Typography>
+                      {c.support}
+                    </Stack>
+                  )}
                 </Stack>
               </Paper>
             );
@@ -187,6 +211,7 @@ export default function UsersPanel() {
               <TableCell>MFA</TableCell>
               <TableCell>Last seen</TableCell>
               <TableCell>Active</TableCell>
+              {hostedWorkspace && <TableCell>Attended screen view</TableCell>}
               <TableCell align="right">Actions</TableCell>
             </TableRow>
           </TableHead>
@@ -201,17 +226,18 @@ export default function UsersPanel() {
                   <TableCell>{c.mfa}</TableCell>
                   <TableCell><When iso={u.lastSeenAt} /></TableCell>
                   <TableCell>{c.active}</TableCell>
+                  {hostedWorkspace && <TableCell>{c.support}</TableCell>}
                   <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>{c.actions}</TableCell>
                 </TableRow>
               );
             })}
             {users.length === 0 && (
-              <EmptyRow colSpan={7} icon={PeopleOutlined} title="No users yet" action={<Button variant="outlined" onClick={() => setCreating(true)}>Add the first user</Button>}>
+              <EmptyRow colSpan={hostedWorkspace ? 8 : 7} icon={PeopleOutlined} title="No users yet" action={<Button variant="outlined" onClick={() => setCreating(true)}>Add the first user</Button>}>
                 Local accounts sign in with a password and TOTP; SSO users appear here after their first sign-in.
               </EmptyRow>
             )}
             {users.length > 0 && shown.length === 0 && (
-              <EmptyRow colSpan={7} icon={SearchOffOutlined} title={`No users match “${q}”`} action={<Button onClick={() => setQ("")}>Clear filter</Button>} />
+              <EmptyRow colSpan={hostedWorkspace ? 8 : 7} icon={SearchOffOutlined} title={`No users match “${q}”`} action={<Button onClick={() => setQ("")}>Clear filter</Button>} />
             )}
           </TableBody>
         </Table>
@@ -220,6 +246,7 @@ export default function UsersPanel() {
 
       <CreateUserDialog
         open={creating}
+        hostedWorkspace={hostedWorkspace}
         onClose={() => setCreating(false)}
         onCreate={async (form) => {
           await api.createUser(form);
@@ -267,7 +294,7 @@ function UserAvatar({ name }: { name: string }) {
 
 const EMPTY_USER = { username: "", password: "", displayName: "", email: "", role: "technician" };
 
-function CreateUserDialog({ open, onClose, onCreate }: { open: boolean; onClose: () => void; onCreate: (form: typeof EMPTY_USER) => Promise<void> }) {
+function CreateUserDialog({ open, onClose, onCreate, hostedWorkspace }: { open: boolean; onClose: () => void; onCreate: (form: typeof EMPTY_USER) => Promise<void>; hostedWorkspace: boolean }) {
   const isPhone = useIsPhone();
   const [form, setForm] = useState(EMPTY_USER);
   const [busy, setBusy] = useState(false);
@@ -290,7 +317,7 @@ function CreateUserDialog({ open, onClose, onCreate }: { open: boolean; onClose:
             <TextField fullWidth required autoFocus label="Username" value={form.username} onChange={(e) => set("username", e.target.value)} />
             <TextField fullWidth label="Display name" value={form.displayName} onChange={(e) => set("displayName", e.target.value)} />
           </Stack>
-          <TextField label="Email" type="email" value={form.email} onChange={(e) => set("email", e.target.value)} />
+          <TextField required={hostedWorkspace} label="Email" type="email" value={form.email} onChange={(e) => set("email", e.target.value)} />
           <TextField
             required
             label="Initial password"
@@ -302,7 +329,7 @@ function CreateUserDialog({ open, onClose, onCreate }: { open: boolean; onClose:
             onChange={(e) => set("password", e.target.value)}
           />
           <TextField select label="Role" value={form.role} onChange={(e) => set("role", e.target.value)}>
-            {ROLES.map((r) => (
+            {ROLES.filter((r) => !hostedWorkspace || r.id !== "admin").map((r) => (
               <MenuItem key={r.id} value={r.id}>
                 <Box>
                   <Typography variant="body2">{r.label}</Typography>
@@ -315,7 +342,7 @@ function CreateUserDialog({ open, onClose, onCreate }: { open: boolean; onClose:
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>Cancel</Button>
-        <Button variant="contained" disabled={busy || !form.username.trim() || form.password.length < MIN_PASSWORD} onClick={() => void submit()}>
+        <Button variant="contained" disabled={busy || !form.username.trim() || form.password.length < MIN_PASSWORD || (hostedWorkspace && !form.email.trim())} onClick={() => void submit()}>
           {busy ? "Creating…" : "Create user"}
         </Button>
       </DialogActions>

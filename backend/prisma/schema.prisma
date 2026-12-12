@@ -21,6 +21,7 @@ model User {
   email             String?      @db.VarChar(255)
   role              UserRole     @default(technician)
   isActive          Boolean      @default(true) @map("is_active")
+  attendedScreenView Boolean     @default(false) @map("attended_screen_view")
   // TOTP MFA (local accounts). totpSecret is the base32 seed; totpEnabled flips
   // true only after a code is verified. totpRecovery holds SHA-256 hashes of
   // one-time recovery codes (raw codes are shown once at enrollment).
@@ -52,6 +53,7 @@ model User {
   projectMemberships ProjectMember[]
   savedViews      SavedView[]
   portalProfile   UserPortalProfile?
+  hostedWorkspace HostedWorkspace?
 
   @@unique([authProvider, subject])
   @@map("users")
@@ -171,6 +173,20 @@ model AuthSetting {
   updatedAt        DateTime @updatedAt @map("updated_at")
 
   @@map("auth_settings")
+}
+
+// One installation is bound to one provisioned workspace. Keep the binding
+// independent of CRM companies and tenant-editable settings.
+model HostedWorkspace {
+  singleton    Int    @id @default(1)
+  id           String @unique @db.Uuid
+  ownerUserId  Int    @unique @map("owner_user_id")
+  ownerIssuer  String @map("owner_issuer")
+  ownerSubject String @map("owner_subject")
+
+  owner User @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+
+  @@map("hosted_workspace")
 }
 
 // Generic key/value settings store (jsonb), used for integration config that an
@@ -1138,6 +1154,7 @@ enum UserRole {
   admin
   technician
   readonly
+  workspace_owner
 }
 
 enum AuthProvider {

@@ -7,6 +7,9 @@
  */
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { UserRole } from '@prisma/client';
+import { config } from '../config/config';
+import { HostedStaffLimitError } from '../repositories/hostedWorkspaceRepository';
+import { hasPrismaCode } from '../util/prismaErrors';
 import { requireRole } from '../middleware/auth';
 import * as userRepo from '../repositories/userRepository';
 import { hashPassword } from '../services/auth/password';
@@ -28,6 +31,8 @@ const isRole = (r: unknown): r is UserRole => typeof r === 'string' && ROLES.inc
 
 export async function userRoutes(server: FastifyInstance) {
   const adminOnly = { preHandler: requireRole('admin') };
+  const hosted = !!config.hostedWorkspaceId;
+  const staffManager = hosted ? { preHandler: requireRole('workspace_owner') } : adminOnly;
 
   // Assignable users (admins + technicians) for the ticket assignee picker.
   // Authenticated but not admin-only — any user can see who a ticket can go to.
@@ -37,12 +42,12 @@ export async function userRoutes(server: FastifyInstance) {
   });
 
   // ─── Users ────────────────────────────────────────────────────────────────
-  server.get('/users', adminOnly, async (_req, reply) => {
+  server.get('/users', staffManager, async (_req, reply) => {
     const users = await userRepo.list();
     return reply.send(users.map(userRepo.toPublic));
   });
 
-  server.post('/users', adminOnly, async (req: FastifyRequest, reply: FastifyReply) => {
+  server.post('/users', staffManager, async (req: FastifyRequest, reply: FastifyReply) => {
     const body = (req.body ?? {}) as {
       username?: string;
       password?: string;
@@ -54,6 +59,11 @@ export async function userRoutes(server: FastifyInstance) {
       return reply.status(400).send({ error: 'username and password are required' });
     }
     if (body.role && !isRole(body.role)) return reply.status(400).send({ error: 'invalid role' });
+    if (hosted && (
+      typeof body.username !== 'string' || !body.username.trim() ||
+      typeof body.password !== 'string' || typeof body.email !== 'string' ||
+      !/^[^@\s]+@[^@\s]+$/.test(body.email.trim())
+    )) return reply.status(400).send({ error: 'Provide a username, an email address and a password for each person' });
 
     const existing = await userRepo.findLocalByUsername(body.username);
     if (existing) return reply.status(409).send({ error: 'username already exists' });
@@ -72,19 +82,28 @@ export async function userRoutes(server: FastifyInstance) {
       );
       return reply.status(201).send(userRepo.toPublic(user));
     } catch (err) {
+      if (err instanceof HostedStaffLimitError) return reply.status(409).send({ error: err.message });
+      if (hosted && hasPrismaCode(err, 'P2002')) return reply.status(409).send({ error: 'username already exists' });
       return reply.status(400).send({ error: (err as Error).message });
     }
   });
 
-  server.patch<{ Params: IdParam }>('/users/:id', adminOnly, async (req, reply) => {
+  server.patch<{ Params: IdParam }>('/users/:id', staffManager, async (req, reply) => {
     const id = parseInt(req.params.id, 10);
     const body = (req.body ?? {}) as {
       displayName?: string;
       email?: string;
       role?: string;
       isActive?: boolean;
+      attendedScreenView?: boolean;
     };
     if (body.role !== undefined && !isRole(body.role)) return reply.status(400).send({ error: 'invalid role' });
+
+    if (hosted && (
+      (body.isActive !== undefined && typeof body.isActive !== 'boolean') ||
+      (body.attendedScreenView !== undefined && typeof body.attendedScreenView !== 'boolean') ||
+      (body.email !== undefined && (typeof body.email !== 'string' || !/^[^@\s]+@[^@\s]+$/.test(body.email.trim())))
+    )) return reply.status(400).send({ error: 'Invalid workspace staff fields' });
 
     const target = await userRepo.findById(id);
     if (!target) return reply.status(404).send({ error: 'user not found' });
@@ -98,23 +117,27 @@ export async function userRoutes(server: FastifyInstance) {
       return reply.status(400).send({ error: 'Cannot demote or deactivate the last active admin' });
     }
 
-    const user = await userRepo.update(
-      id,
-      {
+    try {
+      const user = await userRepo.update(id, {
         displayName: body.displayName,
         email: body.email,
         role: isRole(body.role) ? body.role : undefined,
         isActive: body.isActive,
-      },
-      req.actorSub
-    );
-    return reply.send(userRepo.toPublic(user));
+        attendedScreenView: hosted ? body.attendedScreenView : undefined,
+      }, req.actorSub);
+      return reply.send(userRepo.toPublic(user));
+    } catch (err) {
+      if (err instanceof HostedStaffLimitError) return reply.status(409).send({ error: err.message });
+      if (err instanceof userRepo.HostedStaffValidationError) return reply.status(400).send({ error: err.message });
+      if (hosted && hasPrismaCode(err, 'P2025')) return reply.status(404).send({ error: 'user not found' });
+      throw err;
+    }
   });
 
   // Admin password reset for a local account.
   server.post<{ Params: IdParam }>(
     '/users/:id/password',
-    adminOnly,
+    staffManager,
     async (req, reply) => {
       const id = parseInt(req.params.id, 10);
       const { password } = (req.body ?? {}) as { password?: string };
@@ -135,7 +158,7 @@ export async function userRoutes(server: FastifyInstance) {
     }
   );
 
-  server.delete<{ Params: IdParam }>('/users/:id', adminOnly, async (req, reply) => {
+  server.delete<{ Params: IdParam }>('/users/:id', staffManager, async (req, reply) => {
     const id = parseInt(req.params.id, 10);
     if (id === req.user.id) return reply.status(400).send({ error: 'You cannot delete your own account' });
 

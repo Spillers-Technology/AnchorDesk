@@ -82,7 +82,7 @@ export async function portalRegistrationRoutes(server: FastifyInstance) {
 
   server.get(
     '/portal-registrations',
-    { preHandler: requireRole('admin') },
+    { preHandler: requireRole('admin', 'workspace_owner') },
     async (req, reply) => {
       const value = (req.query as { status?: unknown } | null)?.status;
       const status = value === undefined ? undefined : registrations.validatedRegistrationStatus(value);
@@ -95,7 +95,7 @@ export async function portalRegistrationRoutes(server: FastifyInstance) {
 
   server.post<{ Params: { id: string } }>(
     '/portal-registrations/:id/approve',
-    { preHandler: requireRole('admin') },
+    { preHandler: requireRole('admin', 'workspace_owner') },
     async (req, reply) => {
       const id = parseId(req.params.id);
       if (id === null) return reply.status(400).send({ error: 'invalid registration id' });
@@ -121,7 +121,7 @@ export async function portalRegistrationRoutes(server: FastifyInstance) {
 
   server.post<{ Params: { id: string } }>(
     '/portal-registrations/:id/reject',
-    { preHandler: requireRole('admin') },
+    { preHandler: requireRole('admin', 'workspace_owner') },
     async (req, reply) => {
       const id = parseId(req.params.id);
       if (id === null) return reply.status(400).send({ error: 'invalid registration id' });

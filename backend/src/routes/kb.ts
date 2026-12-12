@@ -30,13 +30,15 @@ const ARTICLE_FIELDS = new Set([
 ]);
 
 function canAuthor(request: FastifyRequest): boolean {
-  return request.user?.role === 'admin' || request.user?.role === 'technician';
+  const role = request.user?.role;
+  return role === 'admin' || role === 'technician' || role === 'workspace_owner';
 }
 
 function isStaff(request: FastifyRequest): boolean {
   return (
     request.user?.role === 'admin' ||
     request.user?.role === 'technician' ||
+    request.user?.role === 'workspace_owner' ||
     request.user?.role === 'readonly'
   );
 }
@@ -136,9 +138,9 @@ function sendRepositoryError(error: unknown, reply: FastifyReply) {
 }
 
 export async function kbRoutes(server: FastifyInstance) {
-  const authorOnly = { preHandler: requireRole('admin', 'technician') };
+  const authorOnly = { preHandler: requireRole('admin', 'technician', 'workspace_owner') };
   const staffOnly = {
-    preHandler: requireRole('admin', 'technician', 'readonly'),
+    preHandler: requireRole('admin', 'technician', 'readonly', 'workspace_owner'),
   };
 
   /**

@@ -28,6 +28,7 @@ interface DashboardDrawerProps {
   setViewMode: (viewMode: ViewMode) => void;
   currentView?: ViewMode;
   isAdmin?: boolean;
+  hostedWorkspace?: boolean;
   legacyTableView?: boolean;
 }
 
@@ -56,7 +57,7 @@ const OPS_NAV: NavItem[] = [
   { mode: "network", label: "Devices", icon: <HubIcon /> },
 ];
 
-export default function DashboardDrawer({ drawerOpen, toggleDrawer, setViewMode, currentView, isAdmin, legacyTableView }: DashboardDrawerProps) {
+export default function DashboardDrawer({ drawerOpen, toggleDrawer, setViewMode, currentView, isAdmin, hostedWorkspace, legacyTableView }: DashboardDrawerProps) {
   const nav = (mode: ViewMode) => () => {
     setViewMode(mode);
     toggleDrawer();
@@ -97,12 +98,12 @@ export default function DashboardDrawer({ drawerOpen, toggleDrawer, setViewMode,
         <Divider sx={{ mx: 2 }} />
         {section("Time", TIME_NAV)}
         <Divider sx={{ mx: 2 }} />
-        {section("Operations", OPS_NAV)}
+        {section("Operations", OPS_NAV.filter((it) => !hostedWorkspace || it.mode !== "network"))}
 
         {isAdmin && (
           <>
             <Divider sx={{ mx: 2 }} />
-            {section("Administration", [{ mode: "admin", label: "Admin console", icon: <SettingsIcon /> }])}
+            {section("Administration", [{ mode: "admin", label: hostedWorkspace ? "Staff access" : "Admin console", icon: <SettingsIcon /> }])}
           </>
         )}
       </Box>

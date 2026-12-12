@@ -189,12 +189,21 @@ function App() {
   const pageSize = PAGE_SIZE[viewMode] ?? 50;
 
   const { user, loading: authLoading, isAdmin, canWrite, setUser } = useAuth();
+  const hostedWorkspace = !!user?.hostedWorkspace;
+  const workspaceOwner = user?.role === "workspace_owner";
   const currentUser = {
     id: user?.id ?? 0,
     name: user?.displayName ?? user?.username ?? "User",
     role: user?.role,
     canWrite,
+    hostedWorkspace,
+    attendedScreenView: user?.attendedScreenView,
   };
+  useEffect(() => {
+    if (!user) return;
+    if ((viewMode === "admin" && !isAdmin && !workspaceOwner) ||
+        (viewMode === "network" && hostedWorkspace)) setViewMode("kanban");
+  }, [user, viewMode, isAdmin, workspaceOwner, hostedWorkspace]);
 
   // MCP OAuth consent bounce: /oauth/authorize redirects an unauthenticated user
   // here with ?oauth_return=<the authorize request>. Captured once at mount (so a
@@ -530,7 +539,7 @@ function App() {
   useEffect(() => { selectedRef.current = selectedTicket; }, [selectedTicket]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.hostedWorkspace) return;
     let pending: ReturnType<typeof setTimeout> | null = null;
     const refetchSoon = () => {
       if (pending) clearTimeout(pending);
@@ -576,6 +585,7 @@ function App() {
         drawerOpen={drawerOpen}
         toggleDrawer={() => setDrawerOpen(!drawerOpen)}
         currentView={viewMode}
+        hostedWorkspace={hostedWorkspace}
         viewMode={viewMode}
         onOpenTicket={openTicketById}
       />
@@ -584,7 +594,8 @@ function App() {
         toggleDrawer={() => setDrawerOpen(!drawerOpen)}
         setViewMode={setViewMode}
         currentView={viewMode}
-        isAdmin={isAdmin}
+        isAdmin={isAdmin || workspaceOwner}
+        hostedWorkspace={hostedWorkspace}
         legacyTableView={legacyTableView}
       />
       {/* minWidth: 0 lets wide children (Kanban's fixed columns) scroll inside
@@ -703,9 +714,9 @@ function App() {
           </Paper>
         )}
 
-        {viewMode === "admin" ? (
+        {viewMode === "admin" && (isAdmin || workspaceOwner) ? (
           <Suspense fallback={<Box sx={{ display: "grid", placeItems: "center", py: 6 }}><CircularProgress /></Box>}>
-            <AdminView onOpenTickets={() => setViewMode("kanban")} onOpenTicket={openTicketById} />
+            <AdminView workspaceOnly={workspaceOwner} onOpenTickets={() => setViewMode("kanban")} onOpenTicket={openTicketById} />
           </Suspense>
         ) : viewMode === "reports" ? (
           <Suspense fallback={<Box sx={{ display: "grid", placeItems: "center", py: 6 }}><CircularProgress /></Box>}>
@@ -715,12 +726,12 @@ function App() {
           <Suspense fallback={<Box sx={{ display: "grid", placeItems: "center", py: 6 }}><CircularProgress /></Box>}>
             <MyDayView onOpenTicket={openTicketById} />
           </Suspense>
-        ) : viewMode === "network" ? (
+        ) : viewMode === "network" && !hostedWorkspace ? (
           <DeviceInventoryView initialCompany={networkCompany} onOpenTicket={openTicketById} />
         ) : viewMode === "companies" ? (
           <CompaniesView
             onOpenTicket={openTicketById}
-            onViewNetwork={(name) => { setNetworkCompany(name); setViewMode("network"); }}
+            onViewNetwork={hostedWorkspace ? undefined : (name) => { setNetworkCompany(name); setViewMode("network"); }}
           />
         ) : viewMode === "knowledge" ? (
           <KnowledgeBaseView canWrite={canWrite} />

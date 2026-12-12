@@ -16,6 +16,7 @@ interface DashboardAppBarProps {
   toggleDrawer: () => void;
   currentView: string;
   viewMode: "cards" | "table" | "kanban" | "admin" | "network" | "companies" | "myday" | "knowledge" | "reports";
+  hostedWorkspace?: boolean;
   onOpenTicket?: (ticketId: number) => void;
 }
 
@@ -23,6 +24,7 @@ const DashboardAppBar: React.FC<DashboardAppBarProps> = ({
   toggleDrawer,
   currentView,
   onOpenTicket,
+  hostedWorkspace,
 }) => {
   // Dynamically set the title based on the current view
   const getTitle = () => {
@@ -32,7 +34,7 @@ const DashboardAppBar: React.FC<DashboardAppBarProps> = ({
       case "myTickets":
         return "My Tickets";
       case "admin":
-        return "Admin";
+        return hostedWorkspace ? "Staff access" : "Admin";
       case "network":
         return "Devices";
       case "companies":
@@ -69,7 +71,7 @@ const DashboardAppBar: React.FC<DashboardAppBarProps> = ({
           {getTitle()}
         </Typography>
         <Box sx={{ flexGrow: 1 }} />
-        <NotificationBell onOpenTicket={onOpenTicket} />
+        <NotificationBell onOpenTicket={onOpenTicket} live={!hostedWorkspace} />
         <AccountMenu />
       </Toolbar>
     </AppBar>

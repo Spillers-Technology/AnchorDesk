@@ -4,6 +4,7 @@
  * mutate); deleting a company is admin-only since it detaches tickets/devices.
  */
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { config } from '../config/config';
 import { requireRole } from '../middleware/auth';
 import * as companyRepo from '../repositories/companyRepository';
 import * as ticketRepo from '../repositories/ticketRepository';
@@ -58,6 +59,7 @@ export async function companyRoutes(server: FastifyInstance) {
   });
 
   server.get<{ Params: IdParam }>('/companies/:id/devices', async (req, reply) => {
+    if (config.hostedWorkspaceId) return reply.send([]);
     return reply.send(await companyRepo.devicesForCompany(parseInt(req.params.id, 10)));
   });
 
