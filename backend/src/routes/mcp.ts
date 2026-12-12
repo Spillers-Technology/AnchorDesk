@@ -1,3 +1,4 @@
+import { breakdown, policySchema, savePolicy } from '../services/qualification';
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -54,6 +55,7 @@ export const READ_ONLY_MCP_TOOLS = new Set([
   'list_projects',
   'get_project_rollup',
   'list_custom_fields',
+  'report_qualification',
   'list_saved_views',
   'search_kb_articles',
   'read_kb_article',
@@ -782,8 +784,22 @@ export function buildMcpServer(actor: string, userId: number, role: UserRole): M
   );
 
   server.tool(
+    'report_qualification',
+    'Count unmerged, non-deleted tickets by category, subcategory and resolution code. Null means unclassified.',
+    {},
+    async () => jsonResult(await breakdown()),
+  );
+
+  server.tool(
+    'set_qualification',
+    'Admin only. Replace ticket classification options and the local resolution rule. Read ad_category.qualification with list_custom_fields first.',
+    { policy: policySchema },
+    async ({ policy }) => requireAdmin(role) ?? jsonResult(await savePolicy(policy, actor)),
+  );
+
+  server.tool(
     'list_custom_fields',
-    'List the admin-defined custom ticket field definitions (key, label, type, options). Set values via create_ticket/update_ticket customFields.',
+    'List ticket fields including classification. See ad_category.qualification.paths for valid category, subcategory and item combinations. Set values via create_ticket/update_ticket customFields.',
     {},
     async () => {
       return { content: [{ type: 'text', text: JSON.stringify(await customFields.list(), null, 2) }] };

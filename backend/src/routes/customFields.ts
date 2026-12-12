@@ -1,3 +1,4 @@
+import { breakdown, policySchema, savePolicy } from '../services/qualification';
 import { FastifyInstance } from 'fastify';
 import { requireRole } from '../middleware/auth';
 import { parseId } from '../util/ids';
@@ -40,6 +41,14 @@ export async function customFieldRoutes(server: FastifyInstance) {
     const includeArchived = (req.query as Record<string, string>).includeArchived === 'true';
     return reply.send(await customFieldRepo.list({ includeArchived }));
   });
+
+  server.put('/custom-fields/qualification', adminOnly, async (req, reply) => {
+    const parsed = policySchema.safeParse(req.body);
+    if (!parsed.success) return reply.status(400).send({ error: parsed.error.issues[0].message });
+    return reply.send(await savePolicy(parsed.data, req.actorSub));
+  });
+
+  server.get('/custom-fields/qualification/report', async (_req, reply) => reply.send(await breakdown()));
 
   server.post('/custom-fields', adminOnly, async (req, reply) => {
     if (!isPlainRecord(req.body)) return reply.status(400).send({ error: 'request body must be an object' });

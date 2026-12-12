@@ -1,3 +1,4 @@
+import { cascade } from './qualification';
 /**
  * Custom ticket fields: definitions live in CustomFieldDef, values ride on
  * Ticket.customFields (jsonb keyed by def key). This module owns validation so
@@ -139,6 +140,11 @@ export async function mergeCustomFields(
     existing && typeof existing === 'object' && !Array.isArray(existing)
       ? { ...(existing as Record<string, unknown>) }
       : {};
+  const category = defs.find(d => d.key === 'ad_category');
+  if (category && 'qualification' in category && category.qualification) {
+    const error = cascade(base, validated, category.qualification);
+    if (error) throw new CustomFieldValidationError(error);
+  }
   for (const [key, value] of Object.entries(validated)) {
     if (value === null) delete base[key];
     else base[key] = value;

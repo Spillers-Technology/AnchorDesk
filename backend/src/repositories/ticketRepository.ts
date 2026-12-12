@@ -9,9 +9,12 @@ import { getTickets } from '../services/settingsService';
 import { sanitizeEmailHtml } from '../services/mail/sanitizeHtml';
 import { clamp } from '../util/strings';
 import { resolveTicketCompany } from '../services/companyResolution';
-import { mergeCustomFields } from '../services/customFields';
+import { readPolicy, resolutionMissing } from '../services/qualification';
+import { CustomFieldValidationError, mergeCustomFields } from '../services/customFields';
 import { TERMINAL_TICKET_STATUSES } from '../services/ticketVocab';
 
+const requiresQualification = (status?: string) => status === 'Resolved' || status === 'Closed';
+const qualificationError = 'Choose a category, subcategory and resolution code before resolving this ticket.';
 const reportingTerminalStatuses = new Set<string>([
   ...TERMINAL_TICKET_STATUSES,
   'Deleted',
@@ -437,6 +440,10 @@ export async function create(
     ? await mergeCustomFields(null, input.customFields)
     : null;
   const { ticket, auditId } = await prisma.$transaction(async (tx) => {
+    if ((input.source ?? 'local') === 'local' && requiresQualification(input.status)
+        && resolutionMissing(customFields, await readPolicy(tx))) {
+      throw new CustomFieldValidationError(qualificationError);
+    }
     if (options.requester) {
       // Portal-originated create: prove the requester still owns this contact
       // and company before the ticket exists. FOR SHARE holds that identity
@@ -614,6 +621,11 @@ export async function update(
     }
 
     const requestedStatus = input.status ?? before.status;
+    if (before.source === 'local' && requiresQualification(requestedStatus)
+        && (requestedStatus !== before.status || input.customFields !== undefined)
+        && resolutionMissing(data.customFields ?? before.customFields, await readPolicy(tx))) {
+      throw new CustomFieldValidationError(qualificationError);
+    }
     const reopensTicket =
       reportingTerminalStatuses.has(before.status) &&
       !reportingTerminalStatuses.has(requestedStatus);

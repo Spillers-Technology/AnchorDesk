@@ -1,3 +1,4 @@
+import { definitions, isManaged, readPolicy } from '../services/qualification';
 import { CustomFieldType, Prisma } from '@prisma/client';
 import { prisma } from '../db/prisma';
 import * as audit from './auditRepository';
@@ -16,14 +17,17 @@ export interface CustomFieldDefInput {
 const KEY_RE = /^[a-z][a-z0-9_]{0,59}$/;
 
 export function isValidKey(key: string): boolean {
-  return KEY_RE.test(key);
+  return KEY_RE.test(key) && !isManaged(key);
 }
 
-export function list(opts: { includeArchived?: boolean } = {}) {
-  return prisma.customFieldDef.findMany({
+export async function list(opts: { includeArchived?: boolean } = {}) {
+  const [stored, policy] = await Promise.all([prisma.customFieldDef.findMany({
     where: opts.includeArchived ? {} : { archived: false },
     orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-  });
+  }), readPolicy()]);
+  // Preserve any older user-defined keys that predate this reservation.
+  if (stored.some(d => isManaged(d.key))) return stored;
+  return [...definitions(policy), ...stored];
 }
 
 export function getById(id: number) {

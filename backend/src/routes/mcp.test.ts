@@ -3,6 +3,12 @@
  * tool that exists in source but is missing from tools/list, has the wrong
  * JSON schema, or is not callable by a real MCP client.
  */
+import { defaults, savePolicy } from "../services/qualification";
+jest.mock("../services/qualification", () => ({
+  ...jest.requireActual("../services/qualification"),
+  breakdown: jest.fn(async () => [{ category: "Access", total: 2 }]),
+  savePolicy: jest.fn(async value => value),
+}));
 jest.mock("../repositories/ticketRepository", () => ({
   listPaged: jest.fn(),
   getById: jest.fn(),
@@ -763,5 +769,22 @@ describe("MCP knowledge-base parity", () => {
     expect(mockedKb.create).not.toHaveBeenCalled();
     expect(mockedKb.update).not.toHaveBeenCalled();
     expect(mockedKb.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("MCP qualification", () => {
+  it("discovers and calls the report while restricting configuration to admins", async () => {
+    const reader = await connect("readonly");
+    const names = (await reader.listTools()).tools.map(t => t.name);
+    expect(names).toEqual(expect.arrayContaining(["list_custom_fields", "report_qualification", "set_qualification"]));
+    expect(resultText(await call(reader, "report_qualification", {}))).toContain("Access");
+    const technician = await connect("technician");
+    expect((await call(technician, "set_qualification", { policy: defaults })).isError).toBe(true);
+    expect(savePolicy).not.toHaveBeenCalled();
+    const admin = await connect();
+    expect((await call(admin, "set_qualification", { policy: defaults })).isError).toBeFalsy();
+    expect(savePolicy).toHaveBeenCalledWith(defaults, actor);
+    expect((await call(admin, "set_qualification", { policy: { ...defaults, paths: [] } })).isError).toBe(true);
+    expect(savePolicy).toHaveBeenCalledTimes(1);
   });
 });
