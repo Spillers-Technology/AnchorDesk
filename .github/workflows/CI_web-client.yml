@@ -104,6 +104,8 @@ jobs:
           path: |
             ${{ env.ANCHORDESK_CAPTURE_OUT }}/mobile-*-ticket.jpg
             ${{ env.ANCHORDESK_CAPTURE_OUT }}/mobile-*-admin-projects.jpg
+            ${{ env.ANCHORDESK_CAPTURE_OUT }}/mobile-*-projects.jpg
+            ${{ env.ANCHORDESK_CAPTURE_OUT }}/mobile-*-child-rollup.jpg
           retention-days: 7
 
       - name: Upload failure diagnostics

@@ -18,9 +18,10 @@ import AnchorIcon from "@mui/icons-material/Anchor";
 import BusinessIcon from "@mui/icons-material/Business";
 import ViewTimelineIcon from "@mui/icons-material/ViewTimeline";
 import MenuBookIcon from "@mui/icons-material/MenuBook";
+import FolderOutlined from "@mui/icons-material/FolderOutlined";
 import AssessmentIcon from "@mui/icons-material/Assessment";
 
-type ViewMode = "cards" | "table" | "kanban" | "admin" | "network" | "companies" | "myday" | "knowledge" | "reports";
+type ViewMode = "cards" | "table" | "kanban" | "admin" | "network" | "companies" | "myday" | "knowledge" | "reports" | "projects";
 
 interface DashboardDrawerProps {
   drawerOpen: boolean;
@@ -51,6 +52,7 @@ const TIME_NAV: NavItem[] = [
 ];
 
 const OPS_NAV: NavItem[] = [
+  { mode: "projects", label: "Projects", icon: <FolderOutlined /> },
   { mode: "reports", label: "Reports", icon: <AssessmentIcon /> },
   { mode: "knowledge", label: "Knowledge Base", icon: <MenuBookIcon /> },
   { mode: "companies", label: "Companies", icon: <BusinessIcon /> },

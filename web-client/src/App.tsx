@@ -34,6 +34,7 @@ import FilterDialog from "./components/FilterDialog";
 // Lazy: the admin console is role-gated and heavy; keep it out of the main chunk.
 const AdminView = lazy(() => import("./components/AdminView"));
 // Reporting visuals and TIME calendar stay out of the ticketing shell chunk.
+const ProjectsView = lazy(() => import("./components/ProjectsView"));
 const ReportsView = lazy(() => import("./components/ReportsView"));
 const MyDayView = lazy(() => import("./components/MyDayView"));
 import DeviceInventoryView from "./components/DeviceInventoryView";
@@ -160,11 +161,17 @@ function App() {
   const [error, setError] = useState<Error | null>(null);
   const [filterDialogOpen, setFilterDialogOpen] = useState(false);
   const [projects, setProjects] = useState<api.Project[]>([]);
+  const [projectsError, setProjectsError] = useState("");
+  const [projectsLoading, setProjectsLoading] = useState(true);
+  const [projectsRevision, setProjectsRevision] = useState(0);
+  const [rollupRevision, setRollupRevision] = useState(0);
+  const [rollupParent, setRollupParent] = useState<number | null>(null);
+  const [createProjectId, setCreateProjectId] = useState<number>();
   const [filters, setFilters] = useState<TicketFilterCriteria>({});
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
   const [ticketNotes, setTicketNotes] = useState<Note[]>([]);
-  const [viewMode, setViewMode] = useState<"cards" | "table" | "kanban" | "admin" | "network" | "companies" | "myday" | "knowledge" | "reports">(
+  const [viewMode, setViewMode] = useState<"cards" | "table" | "kanban" | "admin" | "network" | "companies" | "myday" | "knowledge" | "reports" | "projects">(
     () => (new URLSearchParams(window.location.search).has("admin") ? "admin" : "kanban")
   );
   const [toast, setToast] = useState<{ message: string; severity: "success" | "error" } | null>(null);
@@ -275,6 +282,7 @@ function App() {
   };
 
   const handleTicketDialogClose = () => {
+    if (viewMode === "projects") setRollupRevision((n) => n + 1);
     setTicketDialogOpen(false);
     setSelectedTicket(null);
     setTicketNotes([]);
@@ -310,11 +318,17 @@ function App() {
   useEffect(() => {
     if (!user || viewMode === "admin") return;
     let active = true;
+    setProjectsLoading(true);
+    setProjectsError("");
     api.listProjects().then((options) => {
       if (active) setProjects(options);
-    }).catch(() => {});
+    }).catch((err: Error) => {
+      if (active) setProjectsError(err.message || "Could not load projects.");
+    }).finally(() => {
+      if (active) setProjectsLoading(false);
+    });
     return () => { active = false; };
-  }, [user, viewMode]);
+  }, [user, viewMode, projectsRevision]);
 
   const applyFilters = (criteria: TicketFilterCriteria) => {
     setFilters(criteria);
@@ -544,7 +558,10 @@ function App() {
     let pending: ReturnType<typeof setTimeout> | null = null;
     const refetchSoon = () => {
       if (pending) clearTimeout(pending);
-      pending = setTimeout(() => fetchTicketsRef.current(), 400);
+      pending = setTimeout(() => {
+        fetchTicketsRef.current();
+        setRollupRevision((n) => n + 1);
+      }, 400);
     };
     const unsub = subscribeRealtime((event) => {
       if (event.type === "note.added") {
@@ -593,7 +610,10 @@ function App() {
       <DashboardDrawer
         drawerOpen={drawerOpen}
         toggleDrawer={() => setDrawerOpen(!drawerOpen)}
-        setViewMode={setViewMode}
+        setViewMode={(mode) => {
+          setRollupParent(null);
+          setViewMode(mode);
+        }}
         currentView={viewMode}
         isAdmin={isAdmin || workspaceOwner}
         hostedWorkspace={hostedWorkspace}
@@ -718,6 +738,25 @@ function App() {
         {viewMode === "admin" && (isAdmin || workspaceOwner) ? (
           <Suspense fallback={<Box sx={{ display: "grid", placeItems: "center", py: 6 }}><CircularProgress /></Box>}>
             <AdminView workspaceOnly={workspaceOwner} onOpenTickets={() => setViewMode("kanban")} onOpenTicket={openTicketById} />
+          </Suspense>
+        ) : viewMode === "projects" ? (
+          <Suspense fallback={<LinearProgress />}>
+            <ProjectsView
+              projects={projects}
+              projectsLoading={projectsLoading}
+              projectsError={projectsError}
+              initialProjectId={filters.projectId}
+              parentId={rollupParent}
+              onBack={() => setRollupParent(null)}
+              onRefresh={() => setProjectsRevision((n) => n + 1)}
+              revision={rollupRevision}
+              onOpenTicket={openTicketById}
+              onCreateTicket={canWrite ? (id) => {
+                setCreateProjectId(id);
+                setCreateDialogOpen(true);
+              } : undefined}
+              isAdmin={isAdmin && !hostedWorkspace}
+            />
           </Suspense>
         ) : viewMode === "reports" ? (
           <Suspense fallback={<Box sx={{ display: "grid", placeItems: "center", py: 6 }}><CircularProgress /></Box>}>
@@ -859,6 +898,11 @@ function App() {
           notes={ticketNotes}
           currentUser={currentUser}
           onOpenTicket={openTicketById}
+          onOpenRollup={(parentId) => {
+            handleTicketDialogClose();
+            setRollupParent(parentId);
+            setViewMode("projects");
+          }}
           onNotesChanged={async () => {
             if (selectedTicket?.localId != null) setTicketNotes(await fetchTicketNotes(selectedTicket.localId));
           }}
@@ -871,9 +915,10 @@ function App() {
       <CreateTicketDialog
         open={createDialogOpen}
         projects={projects}
-        initialProjectId={filters.projectId}
-        onClose={() => setCreateDialogOpen(false)}
+        initialProjectId={createProjectId ?? filters.projectId}
+        onClose={() => { setCreateDialogOpen(false); setCreateProjectId(undefined); }}
         onCreated={() => {
+          if (viewMode === "projects") setRollupRevision((n) => n + 1);
           fetchTickets();
           setToast({ message: "Ticket created", severity: "success" });
         }}

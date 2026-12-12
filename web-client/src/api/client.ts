@@ -641,6 +641,46 @@ export interface ContractInput {
   sla: { responseMinutes: number; resolutionMinutes: number } | null;
 }
 
+export type RollupFilter = "all" | "open" | "done" | "waiting" | "overdue" | "unplanned";
+export type RollupScope = { projectId: number } | { parentId: number };
+
+export interface ProjectRollup {
+  name: string;
+  total: number;
+  done: number;
+  waiting: number;
+  overdue: number;
+  unplanned: number;
+  checklistTotal: number;
+  checklistDone: number;
+  page: number;
+  pageSize: number;
+  filteredTotal: number;
+  items: Array<{
+    id: number;
+    ticketNumber: string;
+    title: string;
+    status: string;
+    priority: string;
+    assignee: string | null;
+    projectId: number | null;
+    parentId: number | null;
+    dueAt: string | null;
+    done: boolean;
+    overdue: boolean;
+    checklistDone: number;
+    checklistTotal: number;
+    noteCount: number;
+    lastNoteAt: string | null;
+    nextItem: { text: string; dueAt: string | null } | null;
+  }>;
+}
+
+export function getProjectRollup(scope: RollupScope, page = 1, filter: RollupFilter = "all") {
+  const path = "projectId" in scope ? `/projects/${scope.projectId}` : `/tickets/${scope.parentId}`;
+  return request<ProjectRollup>(`${path}/rollup?page=${page}&filter=${filter}`);
+}
+
 export const listProjects = () => request<Project[]>("/projects");
 export const listContracts = () => request<Contract[]>("/contracts");
 

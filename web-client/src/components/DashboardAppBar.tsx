@@ -15,7 +15,7 @@ interface DashboardAppBarProps {
   drawerOpen: boolean;
   toggleDrawer: () => void;
   currentView: string;
-  viewMode: "cards" | "table" | "kanban" | "admin" | "network" | "companies" | "myday" | "knowledge" | "reports";
+  viewMode: "cards" | "table" | "kanban" | "admin" | "network" | "companies" | "myday" | "knowledge" | "reports" | "projects";
   hostedWorkspace?: boolean;
   onOpenTicket?: (ticketId: number) => void;
 }
@@ -41,6 +41,8 @@ const DashboardAppBar: React.FC<DashboardAppBarProps> = ({
         return "Companies";
       case "myday":
         return "TIME calendar";
+      case "projects":
+        return "Projects";
       case "reports":
         return "Reports";
       case "knowledge":
