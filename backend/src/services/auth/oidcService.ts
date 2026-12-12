@@ -10,6 +10,7 @@
  */
 import * as oidc from 'openid-client';
 import { AuthSetting } from '@prisma/client';
+import { config, hostedOidcEnabled } from '../../config/config';
 import { getAuthSettings, oidcRedirectUri } from './authConfig';
 
 export interface OidcStart {
@@ -21,6 +22,8 @@ export interface OidcStart {
 }
 
 export interface OidcResult {
+  issuer: string;
+  acr?: string;
   subject: string;
   username: string;
   displayName?: string;
@@ -37,6 +40,7 @@ async function discover(s: AuthSetting): Promise<oidc.Configuration> {
 
   const auth = s.oidcClientSecret ? oidc.ClientSecretPost(s.oidcClientSecret) : oidc.None();
   const cfg = await oidc.discovery(new URL(s.oidcIssuerUrl), s.oidcClientId, undefined, auth);
+  if (hostedOidcEnabled()) oidc.enableNonRepudiationChecks(cfg);
   configCache = { key, cfg };
   return cfg;
 }
@@ -62,6 +66,7 @@ export async function startLogin(): Promise<OidcStart> {
     code_challenge_method: 'S256',
     state,
     nonce,
+    ...(hostedOidcEnabled() && { acr_values: config.hostedOidcRequiredAcr }),
   });
 
   return { url: url.href, state, nonce, codeVerifier };
@@ -82,10 +87,12 @@ export async function completeLogin(
   });
 
   const claims = tokens.claims();
-  if (!claims?.sub) throw new Error('OIDC response missing subject');
+  if (!claims?.sub || !claims.iss) throw new Error('OIDC response missing issuer or subject');
 
   const username = String(claims.preferred_username ?? claims.email ?? claims.sub);
   return {
+    issuer: claims.iss,
+    acr: typeof claims.acr === 'string' ? claims.acr : undefined,
     subject: String(claims.sub),
     username,
     displayName: typeof claims.name === 'string' ? claims.name : undefined,

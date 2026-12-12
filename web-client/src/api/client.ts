@@ -199,6 +199,7 @@ export function revokeApiToken(id: number) {
 // ─── Admin: users ──────────────────────────────────────────────────────────────
 
 export interface ManagedUser extends AuthUser {
+  hostedOidc?: true;
   isActive: boolean;
   hasPassword: boolean;
   mfaEnabled: boolean;
@@ -370,7 +371,8 @@ export function deleteSavedView(id: number) {
 
 export function createUser(data: {
   username: string;
-  password: string;
+  password?: string;
+  oidcSubject?: string;
   displayName?: string;
   email?: string;
   role?: string;

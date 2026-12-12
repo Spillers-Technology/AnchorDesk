@@ -11,7 +11,7 @@
  */
 import { AuthSetting } from '@prisma/client';
 import { prisma } from '../../db/prisma';
-import { config } from '../../config/config';
+import { config, hostedOidcEnabled } from '../../config/config';
 
 let cached: AuthSetting | null = null;
 
@@ -51,9 +51,18 @@ export async function ensureAuthSettings(): Promise<AuthSetting> {
 }
 
 export async function getAuthSettings(): Promise<AuthSetting> {
-  if (cached) return cached;
-  cached = (await prisma.authSetting.findUnique({ where: { id: 1 } })) ?? (await ensureAuthSettings());
-  return cached;
+  cached ??= (await prisma.authSetting.findUnique({ where: { id: 1 } })) ?? (await ensureAuthSettings());
+  if (!hostedOidcEnabled()) return cached;
+  return {
+    ...cached,
+    localEnabled: false,
+    oidcEnabled: true,
+    oidcIssuerUrl: config.oidcIssuerUrl,
+    oidcClientId: config.oidcClientId,
+    oidcClientSecret: config.oidcClientSecret,
+    oidcRedirectUri: null,
+    samlEnabled: false,
+  };
 }
 
 export interface UpdateAuthSettingsInput {

@@ -64,6 +64,7 @@ export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspac
   const activeCount = users.filter((u) => u.isActive).length;
   const seatLimit = hostedWorkspace ? users.find((u) => u.staffSeatLimit)?.staffSeatLimit : undefined;
   const full = seatLimit !== undefined && activeCount >= seatLimit;
+  const hostedOidc = users.some((u) => u.hostedOidc);
   const roles = hostedWorkspace ? ROLES.filter((r) => r.id !== "admin") : ROLES;
   const admins = users.filter((u) => u.role === "admin" && u.isActive).length;
   const withoutMfa = users.filter((u) => u.isActive && u.authProvider === "local" && !u.mfaEnabled).length;
@@ -118,7 +119,7 @@ export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspac
           <span>
             <Switch
               checked={u.isActive}
-              disabled={protectedUser || (!u.isActive && full)}
+              disabled={protectedUser || (!u.isActive && (full || (hostedOidc && u.authProvider !== "oidc")))}
               onChange={(e) => void act(() => api.updateUser(u.id, { isActive: e.target.checked }), e.target.checked ? `${name} can sign in again` : `${name} is deactivated`)}
               slotProps={{ input: { "aria-label": `${u.isActive ? "Deactivate" : "Activate"} ${name}` } }}
             />
@@ -127,7 +128,7 @@ export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspac
       ),
       actions: (
         <>
-          {u.authProvider === "local" && (
+          {u.authProvider === "local" && !hostedOidc && (
             <Tooltip title="Reset password">
               <IconButton aria-label={`Reset password for ${name}`} onClick={() => setResetting(u)}><KeyOutlined fontSize="small" /></IconButton>
             </Tooltip>
@@ -153,7 +154,7 @@ export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspac
         <Chip size="small" label={seatLimit === undefined ? `${activeCount} active` : `${activeCount} of ${seatLimit} staff seats used`} />
         {withoutMfa > 0 && <StatusChip tone="warning" label={`${withoutMfa} without MFA`} title="Local accounts that haven't enrolled a TOTP authenticator" />}
       </>}
-      actions={<Button variant="contained" startIcon={<PersonAddOutlined />} disabled={full} onClick={() => setCreating(true)}>Add user</Button>}
+      actions={<Button variant="contained" startIcon={<PersonAddOutlined />} disabled={full} onClick={() => setCreating(true)}>{hostedOidc ? "Invite staff" : "Add user"}</Button>}
     >
       {seatLimit !== undefined && (
         <Alert
@@ -260,9 +261,11 @@ export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspac
       <CreateUserDialog
         open={creating}
         hostedWorkspace={hostedWorkspace}
+        hostedOidc={hostedOidc}
         onClose={() => setCreating(false)}
         onCreate={async (form) => {
-          await api.createUser(form);
+          const { password, oidcSubject, ...staff } = form;
+          await api.createUser(hostedOidc ? { ...staff, oidcSubject } : { ...staff, password });
           setCreating(false);
           toast.notify(true, `${form.displayName || form.username} can now sign in`);
           reload();
@@ -305,9 +308,9 @@ function UserAvatar({ name }: { name: string }) {
   );
 }
 
-const EMPTY_USER = { username: "", password: "", displayName: "", email: "", role: "technician" };
+const EMPTY_USER = { username: "", password: "", oidcSubject: "", displayName: "", email: "", role: "technician" };
 
-function CreateUserDialog({ open, onClose, onCreate, hostedWorkspace }: { open: boolean; onClose: () => void; onCreate: (form: typeof EMPTY_USER) => Promise<void>; hostedWorkspace: boolean }) {
+function CreateUserDialog({ open, onClose, onCreate, hostedWorkspace, hostedOidc }: { open: boolean; onClose: () => void; onCreate: (form: typeof EMPTY_USER) => Promise<void>; hostedWorkspace: boolean; hostedOidc: boolean }) {
   const isPhone = useIsPhone();
   const [form, setForm] = useState(EMPTY_USER);
   const [busy, setBusy] = useState(false);
@@ -322,7 +325,7 @@ function CreateUserDialog({ open, onClose, onCreate, hostedWorkspace }: { open: 
   };
   return (
     <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" fullScreen={isPhone}>
-      <DialogTitle>Add local account</DialogTitle>
+      <DialogTitle>{hostedOidc ? "Invite staff by identity" : "Add local account"}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
           {error && <Alert severity="error">{error}</Alert>}
@@ -331,7 +334,15 @@ function CreateUserDialog({ open, onClose, onCreate, hostedWorkspace }: { open: 
             <TextField fullWidth label="Display name" value={form.displayName} onChange={(e) => set("displayName", e.target.value)} />
           </Stack>
           <TextField required={hostedWorkspace} label="Email" type="email" value={form.email} onChange={(e) => set("email", e.target.value)} />
-          <TextField
+          {hostedOidc ? (
+            <TextField
+              required
+              label="OIDC subject"
+              value={form.oidcSubject}
+              helperText="Use the exact person identifier from the workspace's identity provider."
+              onChange={(e) => set("oidcSubject", e.target.value)}
+            />
+          ) : <TextField
             required
             label="Initial password"
             type="password"
@@ -340,7 +351,7 @@ function CreateUserDialog({ open, onClose, onCreate, hostedWorkspace }: { open: 
             error={short}
             helperText={short ? `${MIN_PASSWORD - form.password.length} more characters` : `At least ${MIN_PASSWORD} characters. They'll enroll MFA at first sign-in if it's required.`}
             onChange={(e) => set("password", e.target.value)}
-          />
+          />}
           <TextField select label="Role" value={form.role} onChange={(e) => set("role", e.target.value)}>
             {ROLES.filter((r) => !hostedWorkspace || r.id !== "admin").map((r) => (
               <MenuItem key={r.id} value={r.id}>
@@ -355,8 +366,8 @@ function CreateUserDialog({ open, onClose, onCreate, hostedWorkspace }: { open: 
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>Cancel</Button>
-        <Button variant="contained" disabled={busy || !form.username.trim() || form.password.length < MIN_PASSWORD || (hostedWorkspace && !form.email.trim())} onClick={() => void submit()}>
-          {busy ? "Creating…" : "Create user"}
+        <Button variant="contained" disabled={busy || !form.username.trim() || (hostedOidc ? !form.oidcSubject : form.password.length < MIN_PASSWORD) || (hostedWorkspace && !form.email.trim())} onClick={() => void submit()}>
+          {busy ? "Saving…" : hostedOidc ? "Authorize sign-in" : "Create user"}
         </Button>
       </DialogActions>
     </Dialog>

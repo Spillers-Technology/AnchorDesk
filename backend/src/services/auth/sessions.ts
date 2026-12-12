@@ -10,7 +10,7 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { FastifyReply, FastifyRequest } from 'fastify';
-import { User } from '@prisma/client';
+import { Prisma, User } from '@prisma/client';
 import { prisma } from '../../db/prisma';
 import { config } from '../../config/config';
 import type { RequesterPrincipal } from '../../types/principal';
@@ -51,11 +51,17 @@ export function clearSessionCookie(reply: FastifyReply): void {
 
 /** Create a session row + set the cookie. Returns the issued user. */
 export async function createSession(reply: FastifyReply, req: FastifyRequest, user: User): Promise<void> {
+  setSessionCookie(reply, await createStaffSessionToken(req, user.id));
+}
+
+export async function createStaffSessionToken(
+  req: FastifyRequest, userId: number, db: Prisma.TransactionClient = prisma,
+): Promise<string> {
   const token = generateSessionToken();
-  await prisma.session.create({
+  await db.session.create({
     data: {
       scope: 'staff',
-      userId: user.id,
+      userId,
       contactId: null,
       tokenHash: hashSessionToken(token),
       userAgent: String(req.headers['user-agent'] ?? '').slice(0, 255) || null,
@@ -63,7 +69,7 @@ export async function createSession(reply: FastifyReply, req: FastifyRequest, us
       expiresAt: new Date(Date.now() + SESSION_TTL_MS),
     },
   });
-  setSessionCookie(reply, token);
+  return token;
 }
 
 export type ResolvedScopedSession =
