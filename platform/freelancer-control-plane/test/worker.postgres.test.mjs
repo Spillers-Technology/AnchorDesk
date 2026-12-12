@@ -24,7 +24,7 @@ test('two tenants provision independently and a revoke supersedes an undelivered
   });
   const issuer = 'https://id.invalid/';
   for (const subject of ['first', 'second']) {
-    const workspace = await createWorkspaceForOwner(db, { issuer, subject }, subject, { open: true, maximum: 2 });
+    const workspace = await createWorkspaceForOwner(db, { issuer, subject }, subject, { invitation: (subject === 'first' ? 'a' : 'b').repeat(64), open: true, maximum: 2 });
     ids.push(workspace.id);
   }
   const credentials = new Map();

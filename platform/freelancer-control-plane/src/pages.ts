@@ -36,7 +36,7 @@ export function landingPage(registrationOpen: boolean, providers: readonly strin
   const labels = enabled.map(provider => provider === 'google' ? 'Google' : 'Microsoft');
   const options = labels.length ? `<p>You can sign in with ${labels.join(' or ')}.</p>` : '';
   const intro = registrationOpen
-    ? '<p>Start a free beta workspace for your helpdesk. Invite your team and choose who can request an attended screen share from a ticket.</p>'
+    ? '<p>Sign in with the verified email address on your beta invitation. Invite your team and choose who can request an attended screen share from a ticket.</p>'
     : '<p>New workspace registration is currently closed. Existing workspace owners can still sign in.</p>';
   const signIn = enabled.length
     ? '<a class="action" href="/auth/start">Sign in to AnchorDesk</a>'

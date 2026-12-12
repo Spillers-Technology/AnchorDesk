@@ -10,6 +10,7 @@ datasource db {
 model HostedWorkspace {
   id                   String   @id @db.Uuid
   name                 String   @db.VarChar(80)
+  invitationDigest String? @unique @map("invitation_digest") @db.VarChar(64)
   ownerIssuer          String   @map("owner_issuer") @db.VarChar(1000)
   ownerSubject         String   @map("owner_subject") @db.VarChar(255)
   status               String   @default("pending") @db.VarChar(32)
@@ -29,6 +30,7 @@ model HostedWorkspace {
 
 model RegistrySession {
   id          String   @id @default(uuid()) @db.Uuid
+  verifiedMailbox String? @map("verified_mailbox") @db.VarChar(64)
   tokenHash   String   @unique @map("token_hash") @db.VarChar(64)
   issuer      String   @db.VarChar(1000)
   subject     String   @db.VarChar(255)

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { createWorkspaceForOwner, RegistrationFullError, RegistrationClosedError } from '../dist/registryService.js';
 
@@ -17,14 +17,15 @@ test('PostgreSQL workspace registration is identity scoped, idempotent, and capa
     : prisma;
   const suffix = randomUUID();
   const issuer = 'https://id-beta.example.invalid/';
+  const digest = key => createHash('sha256').update(key).digest('hex');
   const firstOwner = { issuer, subject: `google-sub-${suffix}` };
   const secondOwner = { issuer, subject: `microsoft-sub-${suffix}` };
   const thirdOwner = { issuer: 'https://other-idp.example.invalid/', subject: `google-sub-${suffix}` };
   const createdIds = [];
   try {
     await prisma.$connect();
-    await assert.rejects(createWorkspaceForOwner(signup, firstOwner, 'Closed', { open: false, maximum: 0 }), RegistrationClosedError);
-    const first = await createWorkspaceForOwner(signup, firstOwner, 'First tenant', { open: true, maximum: 100_000 });
+    await assert.rejects(createWorkspaceForOwner(signup, firstOwner, 'Closed', { invitation: digest("first"), open: false, maximum: 0 }), RegistrationClosedError);
+    const first = await createWorkspaceForOwner(signup, firstOwner, 'First tenant', { invitation: digest("first"), open: true, maximum: 100_000 });
     createdIds.push(first.id);
     if (signup !== prisma) {
       const where = { id: first.id };
@@ -37,13 +38,15 @@ test('PostgreSQL workspace registration is identity scoped, idempotent, and capa
       });
       await signup.registrySession.deleteMany({ where: { tokenHash } });
     }
-    const retry = await createWorkspaceForOwner(signup, firstOwner, 'Changed retry name', { open: true, maximum: 100_000 });
+    const retry = await createWorkspaceForOwner(signup, firstOwner, 'Changed retry name', { invitation: digest("first"), open: true, maximum: 100_000 });
     assert.equal(retry.id, first.id);
     assert.equal(retry.name, 'First tenant');
     assert.equal(await prisma.provisioningOutbox.count({ where: { workspaceId: first.id } }), 1);
 
-    const second = await createWorkspaceForOwner(signup, secondOwner, 'Second tenant', { open: true, maximum: 100_000 });
-    const third = await createWorkspaceForOwner(signup, thirdOwner, 'Third tenant', { open: true, maximum: 100_000 });
+    await assert.rejects(createWorkspaceForOwner(signup, secondOwner, 'Replayed invitation',
+      { invitation: digest("first"), open: true, maximum: 100_000 }), RegistrationClosedError);
+    const second = await createWorkspaceForOwner(signup, secondOwner, 'Second tenant', { invitation: digest("second"), open: true, maximum: 100_000 });
+    const third = await createWorkspaceForOwner(signup, thirdOwner, 'Third tenant', { invitation: digest("third"), open: true, maximum: 100_000 });
     createdIds.push(second.id, third.id);
     assert.equal(new Set([first.id, second.id, third.id]).size, 3);
     assert.notEqual(firstOwner.subject, secondOwner.subject);
@@ -55,7 +58,7 @@ test('PostgreSQL workspace registration is identity scoped, idempotent, and capa
       { issuer, subject: `cap-b-${suffix}` },
     ];
     const outcomes = await Promise.allSettled(contenders.map((owner, index) =>
-      createWorkspaceForOwner(signup, owner, `Capacity ${index}`, { open: true, maximum: baseline + 1 }),
+      createWorkspaceForOwner(signup, owner, `Capacity ${index}`, { invitation: digest(owner.subject), open: true, maximum: baseline + 1 }),
     ));
     const winners = outcomes.filter((outcome) => outcome.status === 'fulfilled');
     const denied = outcomes.filter((outcome) => outcome.status === 'rejected' && outcome.reason instanceof RegistrationFullError);

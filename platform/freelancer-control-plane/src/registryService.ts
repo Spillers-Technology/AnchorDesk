@@ -10,7 +10,7 @@ export async function createWorkspaceForOwner(
   prisma: PrismaClient,
   owner: OwnerIdentity,
   name: string,
-  admission: { open: boolean; maximum: number },
+  admission: { open: boolean; maximum: number; invitation: string },
 ): Promise<WorkspaceSummary> {
   return prisma.$transaction(async (tx) => {
     // A concurrent retry must see the winner even if it claimed the final slot.
@@ -21,7 +21,7 @@ export async function createWorkspaceForOwner(
       select: { id: true, name: true, status: true },
     });
     if (existing) return existing;
-    if (!admission.open || !Number.isSafeInteger(admission.maximum) || admission.maximum <= 0) {
+    if (!admission.open || !/^[a-f0-9]{64}$/.test(admission.invitation) || !Number.isSafeInteger(admission.maximum) || admission.maximum <= 0) {
       throw new RegistrationClosedError();
     }
     if (await tx.hostedWorkspace.count() >= admission.maximum) throw new RegistrationFullError();
@@ -29,9 +29,11 @@ export async function createWorkspaceForOwner(
     // Prisma create() supplies defaulted fields such as status. Only the
     // database and worker may set those columns, so insert the exact inputs.
     const [created] = await tx.$queryRaw<WorkspaceSummary[]>`
-      INSERT INTO hosted_workspaces (id, name, owner_issuer, owner_subject)
-      VALUES (${id}::uuid, ${name.trim()}, ${owner.issuer}, ${owner.subject})
+      INSERT INTO hosted_workspaces (id, name, owner_issuer, owner_subject, invitation_digest)
+      VALUES (${id}::uuid, ${name.trim()}, ${owner.issuer}, ${owner.subject}, ${admission.invitation})
+      ON CONFLICT DO NOTHING
       RETURNING id, name, status`;
+    if (!created) throw new RegistrationClosedError();
     await tx.$executeRaw`INSERT INTO provisioning_outbox (workspace_id) VALUES (${id}::uuid)`;
     return created;
   }, { isolationLevel: 'ReadCommitted' });

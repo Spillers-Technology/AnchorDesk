@@ -1,4 +1,5 @@
-import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
+import { verifiedMailbox } from './admission.js';
+import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import fastify, { FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import formbody from '@fastify/formbody';
@@ -25,8 +26,14 @@ function secureEqual(a: string, b: string): boolean {
 let provider: oidc.Configuration;
 async function getProvider(): Promise<oidc.Configuration> {
   if (!provider) {
-    provider = await oidc.discovery(new URL(config.discoveryUrl), config.clientId, config.clientSecret, oidc.ClientSecretPost(config.clientSecret));
-    if (provider.serverMetadata().issuer !== config.issuer) throw new Error('oidc_issuer_mismatch');
+    const discovered = await oidc.discovery(new URL(config.discoveryUrl), config.clientId, config.clientSecret, oidc.ClientSecretPost(config.clientSecret));
+    const metadata = discovered.serverMetadata();
+    if (metadata.issuer !== config.issuer) throw new Error('oidc_issuer_mismatch');
+    for (const endpoint of [metadata.authorization_endpoint, metadata.token_endpoint, metadata.jwks_uri]) {
+      if (!endpoint || new URL(endpoint).origin !== new URL(config.issuer).origin) throw new Error('oidc_endpoint_mismatch');
+    }
+    oidc.enableNonRepudiationChecks(discovered);
+    provider = discovered;
   }
   return provider;
 }
@@ -41,7 +48,7 @@ app.register(cookie, { secret: config.cookieSecret });
 app.register(formbody);
 app.register(rateLimit, { global: false });
 app.get('/healthz', async () => ({ ok: true }));
-const registrationOpen = config.registrationEnabled && config.maxWorkspaces > 0 && config.enabledProviders.length > 0;
+const registrationOpen = config.invitations.size > 0 && config.maxWorkspaces > 0 && config.enabledProviders.length > 0;
 app.get('/', async (_request, reply) => reply.type('text/html').send(landingPage(registrationOpen, config.enabledProviders)));
 
 app.get('/auth/start', { config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (_request, reply) => {
@@ -59,7 +66,7 @@ app.get('/auth/start', { config: { rateLimit: { max: 12, timeWindow: '1 minute' 
     state,
     nonce,
   });
-  reply.setCookie(transactionCookie, JSON.stringify({ state, nonce, verifier }), {
+  reply.setCookie(transactionCookie, JSON.stringify({ state, nonce, verifier, expires: Date.now() + OIDC_MS }), {
     signed: true, secure: true, httpOnly: true, sameSite: 'lax', path: '/', maxAge: OIDC_MS / 1000,
   });
   return reply.redirect(authorization.href);
@@ -69,8 +76,9 @@ app.get('/auth/callback', async (request, reply) => {
   const signed = request.unsignCookie(request.cookies[transactionCookie] ?? '');
   reply.clearCookie(transactionCookie, { path: '/' });
   if (!signed.valid || !signed.value) return reply.code(400).send({ error: 'invalid_login_transaction' });
-  let transaction: { state: string; nonce: string; verifier: string };
+  let transaction: { state: string; nonce: string; verifier: string; expires: number };
   try { transaction = JSON.parse(signed.value); } catch { return reply.code(400).send({ error: 'invalid_login_transaction' }); }
+  if (!Number.isSafeInteger(transaction.expires) || transaction.expires <= Date.now()) return reply.code(400).send({ error: 'expired_login_transaction' });
   const queryState = (request.query as Record<string, unknown>).state;
   if (typeof queryState !== 'string' || !secureEqual(queryState, transaction.state)) return reply.code(400).send({ error: 'invalid_login_state' });
 
@@ -90,9 +98,11 @@ app.get('/auth/callback', async (request, reply) => {
     const amr = Array.isArray(claims.amr) ? claims.amr : [];
     if (!acr || acr !== config.requiredAcr || !amr.includes('mfa')) return reply.code(403).send({ error: 'mfa_required' });
 
+    const mailbox = verifiedMailbox(claims);
+    if (!mailbox) return reply.code(403).send({ error: 'verified_email_required' });
     const bearer = randomBytes(32).toString('base64url');
     await prisma.registrySession.create({ data: {
-      tokenHash: sha256(bearer), issuer: claims.iss, subject: claims.sub,
+      tokenHash: sha256(bearer), verifiedMailbox: mailbox, issuer: claims.iss, subject: claims.sub,
       expiresAt: new Date(Date.now() + SESSION_MS),
     }, select: { id: true } });
     reply.setCookie(sessionCookie, bearer, { secure: true, httpOnly: true, sameSite: 'lax', path: '/', maxAge: SESSION_MS / 1000 });
@@ -111,10 +121,10 @@ async function identityFromSession(request: FastifyRequest) {
   const bearer = request.cookies[sessionCookie];
   if (!bearer || bearer.length < 40) return null;
   const row = await prisma.registrySession.findUnique({
-    where: { tokenHash: sha256(bearer) }, select: { id: true, issuer: true, subject: true, expiresAt: true },
+    where: { tokenHash: sha256(bearer) }, select: { id: true, issuer: true, subject: true, verifiedMailbox: true, expiresAt: true },
   });
-  if (!row || row.expiresAt <= new Date()) return null;
-  return { issuer: row.issuer, subject: row.subject };
+  if (!row?.verifiedMailbox || row.expiresAt <= new Date()) return null;
+  return { issuer: row.issuer, subject: row.subject, mailbox: row.verifiedMailbox };
 }
 
 app.get('/workspace', async (request, reply) => {
@@ -123,11 +133,11 @@ app.get('/workspace', async (request, reply) => {
   const workspace = await prisma.hostedWorkspace.findUnique({
     where: { ownerIssuer_ownerSubject: { ownerIssuer: owner.issuer, ownerSubject: owner.subject } }, select: { id: true, name: true, status: true, anchordeskOrigin: true },
   });
-  if (!workspace) return reply.type('text/html').send(createWorkspacePage(registrationOpen));
+  if (!workspace) return reply.type('text/html').send(createWorkspacePage(registrationOpen && config.invitations.has(owner.mailbox)));
   return reply.type('text/html').send(workspacePage(workspace.name, workspace.status, workspace.status === 'ready' ? workspace.anchordeskOrigin ?? undefined : undefined));
 });
 
-app.post('/workspaces', async (request, reply) => {
+app.post('/workspaces', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } }, bodyLimit: 2048 }, async (request, reply) => {
   const origin = request.headers.origin;
   if (origin !== config.appOrigin) return reply.code(403).send({ error: 'invalid_origin' });
   const owner = await identityFromSession(request);
@@ -139,7 +149,8 @@ app.post('/workspaces', async (request, reply) => {
 
   try {
     const workspace = await createWorkspaceForOwner(prisma, owner, name.trim(), {
-      open: registrationOpen,
+      open: registrationOpen && config.invitations.has(owner.mailbox),
+      invitation: owner.mailbox,
       maximum: config.maxWorkspaces,
     });
     if ((request.headers.accept ?? '').includes('application/json')) return reply.code(202).send({ id: workspace.id, name: workspace.name, status: workspace.status });

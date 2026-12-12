@@ -37,3 +37,16 @@ test('owner, handoff and grant writes return an empty 204', async () => {
   await requireNoContent(new Response(null, { status: 204 }));
   for (const status of [200, 301, 403, 409, 503]) await assert.rejects(requireNoContent(new Response(null, { status })));
 });
+
+import { verifiedMailbox, readInvitations } from '../src/admission.ts';
+test('private admission requires a verified claim and a matching invitation', () => {
+  const email = 'Owner@Example.invalid';
+  const key = verifiedMailbox({ email, email_verified: true });
+  assert.ok(key);
+  assert.equal(verifiedMailbox({ email, email_verified: 'true' }), null);
+  assert.equal(verifiedMailbox({ email }), null);
+  assert.equal(verifiedMailbox({ email: ' ', email_verified: true }), null);
+  assert.equal(readInvitations('').size, 0);
+  assert.throws(() => readInvitations('*'));
+  assert.ok(readInvitations(key).has(verifiedMailbox({ email: email.toLowerCase(), email_verified: true })));
+});
