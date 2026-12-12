@@ -77,7 +77,7 @@ suite('isolated hosted workspace', () => {
         request.cookies.mt_oidc_tx = SIMULATED_SIGNED_TX;
       }
     });
-    app.decorateReply('unsignCookie', (value: string) =>
+    app.decorateRequest('unsignCookie', (value: string) =>
       value === SIMULATED_SIGNED_TX
         ? { valid: true, renew: false, value: JSON.stringify({ state: 'state', nonce: 'nonce', codeVerifier: 'verifier' }) }
         : { valid: false, renew: false, value: null });
