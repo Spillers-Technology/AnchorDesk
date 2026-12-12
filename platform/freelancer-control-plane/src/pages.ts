@@ -38,8 +38,10 @@ export function landingPage(registrationOpen: boolean, providers: readonly strin
   const intro = registrationOpen
     ? '<p>Start a free beta workspace for your helpdesk. Invite your team and choose who can request an attended screen share from a ticket.</p>'
     : '<p>New workspace registration is currently closed. Existing workspace owners can still sign in.</p>';
-  return layout('Your helpdesk workspace', intro + limits + options +
-    '<a class="action" href="/auth/start">Sign in to AnchorDesk</a>');
+  const signIn = enabled.length
+    ? '<a class="action" href="/auth/start">Sign in to AnchorDesk</a>'
+    : '<p>Sign-in is temporarily unavailable while beta identity sources are configured.</p>';
+  return layout('Your helpdesk workspace', intro + limits + options + signIn);
 }
 
 export function createWorkspacePage(registrationOpen: boolean): string {

@@ -32,4 +32,10 @@ jobs:
           node-version: '24'
       - run: npm ci
       - run: npm run migrate
+      - name: Prepare restricted signup role in disposable database
+        run: |
+          psql "$REGISTRY_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE freelancer_registry_public LOGIN NOINHERIT PASSWORD 'test'"
+          psql "$REGISTRY_DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/public-role-grants.sql
       - run: npm run test:postgres
+        env:
+          TEST_PUBLIC_REGISTRY_DATABASE_URL: postgresql://freelancer_registry_public:test@127.0.0.1:5432/registry_test

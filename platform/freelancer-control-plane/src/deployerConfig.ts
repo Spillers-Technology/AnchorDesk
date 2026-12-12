@@ -9,7 +9,7 @@ const secretDerivationKey = required('DEPLOYER_SECRET_DERIVATION_KEY');
 if (!/^[a-f0-9]{64}$/i.test(secretDerivationKey)) throw new Error('DEPLOYER_SECRET_DERIVATION_KEY must be 32 bytes in hex');
 const backendImage = required('ANCHORDESK_BACKEND_IMAGE');
 const webImage = required('ANCHORDESK_WEB_IMAGE');
-for (const image of [backendImage, webImage]) if (!image.includes('@sha256:')) throw new Error('Hosted AnchorDesk images must be digest pinned');
+for (const image of [backendImage, webImage]) if (!/^[a-zA-Z0-9.:_/-]+@sha256:[a-f0-9]{64}$/.test(image)) throw new Error('Hosted AnchorDesk images must be digest pinned');
 const suffix = required('WORKSPACE_HOST_SUFFIX').replace(/^\.|\.$/g, '').toLowerCase();
 if (!/^[a-z0-9.-]+$/.test(suffix)) throw new Error('WORKSPACE_HOST_SUFFIX is invalid');
 

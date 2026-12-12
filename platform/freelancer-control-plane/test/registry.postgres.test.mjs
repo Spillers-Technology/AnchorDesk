@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
-import { createWorkspaceForOwner, RegistrationFullError } from '../dist/registryService.js';
+import { createWorkspaceForOwner, RegistrationFullError, RegistrationClosedError } from '../dist/registryService.js';
 
 const databaseUrl = process.env.TEST_REGISTRY_DATABASE_URL;
 
@@ -12,6 +12,9 @@ test('PostgreSQL workspace registration is identity scoped, idempotent, and capa
   const dbUrl = new URL(databaseUrl);
   assert.match(dbUrl.pathname, /test/i, 'test database name must contain test');
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+  const signup = process.env.TEST_PUBLIC_REGISTRY_DATABASE_URL
+    ? new PrismaClient({ datasources: { db: { url: process.env.TEST_PUBLIC_REGISTRY_DATABASE_URL } } })
+    : prisma;
   const suffix = randomUUID();
   const issuer = 'https://id-beta.example.invalid/';
   const firstOwner = { issuer, subject: `google-sub-${suffix}` };
@@ -20,15 +23,27 @@ test('PostgreSQL workspace registration is identity scoped, idempotent, and capa
   const createdIds = [];
   try {
     await prisma.$connect();
-    const first = await createWorkspaceForOwner(prisma, firstOwner, 'First tenant', { open: true, maximum: 100_000 });
+    await assert.rejects(createWorkspaceForOwner(signup, firstOwner, 'Closed', { open: false, maximum: 0 }), RegistrationClosedError);
+    const first = await createWorkspaceForOwner(signup, firstOwner, 'First tenant', { open: true, maximum: 100_000 });
     createdIds.push(first.id);
-    const retry = await createWorkspaceForOwner(prisma, firstOwner, 'Changed retry name', { open: true, maximum: 100_000 });
+    if (signup !== prisma) {
+      const where = { id: first.id };
+      await assert.rejects(signup.hostedWorkspace.findUnique({ where, select: { handoffTokenCiphertext: true } }), /permission denied/i);
+      await assert.rejects(signup.hostedWorkspace.update({ where, data: { status: 'ready' }, select: { id: true } }), /permission denied/i);
+      await assert.rejects(signup.supportGrantOutbox.count(), /permission denied/i);
+      const tokenHash = randomUUID();
+      await signup.registrySession.create({
+        data: { ...firstOwner, tokenHash, expiresAt: new Date(Date.now() + 60000) }, select: { id: true },
+      });
+      await signup.registrySession.deleteMany({ where: { tokenHash } });
+    }
+    const retry = await createWorkspaceForOwner(signup, firstOwner, 'Changed retry name', { open: true, maximum: 100_000 });
     assert.equal(retry.id, first.id);
     assert.equal(retry.name, 'First tenant');
     assert.equal(await prisma.provisioningOutbox.count({ where: { workspaceId: first.id } }), 1);
 
-    const second = await createWorkspaceForOwner(prisma, secondOwner, 'Second tenant', { open: true, maximum: 100_000 });
-    const third = await createWorkspaceForOwner(prisma, thirdOwner, 'Third tenant', { open: true, maximum: 100_000 });
+    const second = await createWorkspaceForOwner(signup, secondOwner, 'Second tenant', { open: true, maximum: 100_000 });
+    const third = await createWorkspaceForOwner(signup, thirdOwner, 'Third tenant', { open: true, maximum: 100_000 });
     createdIds.push(second.id, third.id);
     assert.equal(new Set([first.id, second.id, third.id]).size, 3);
     assert.notEqual(firstOwner.subject, secondOwner.subject);
@@ -40,7 +55,7 @@ test('PostgreSQL workspace registration is identity scoped, idempotent, and capa
       { issuer, subject: `cap-b-${suffix}` },
     ];
     const outcomes = await Promise.allSettled(contenders.map((owner, index) =>
-      createWorkspaceForOwner(prisma, owner, `Capacity ${index}`, { open: true, maximum: baseline + 1 }),
+      createWorkspaceForOwner(signup, owner, `Capacity ${index}`, { open: true, maximum: baseline + 1 }),
     ));
     const winners = outcomes.filter((outcome) => outcome.status === 'fulfilled');
     const denied = outcomes.filter((outcome) => outcome.status === 'rejected' && outcome.reason instanceof RegistrationFullError);
@@ -49,6 +64,7 @@ test('PostgreSQL workspace registration is identity scoped, idempotent, and capa
     createdIds.push(winners[0].value.id);
   } finally {
     if (createdIds.length) await prisma.hostedWorkspace.deleteMany({ where: { id: { in: createdIds } } });
+    if (signup !== prisma) await signup.$disconnect();
     await prisma.$disconnect();
   }
 });
