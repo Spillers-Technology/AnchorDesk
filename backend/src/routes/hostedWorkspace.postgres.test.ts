@@ -198,7 +198,7 @@ suite('isolated hosted workspace', () => {
   it('issues OIDC sessions only for exact approved identities with the required assurance', async () => {
     const issuer = config.hostedOwnerIssuer;
     const acr = 'mfa';
-    const correct = { issuer, acr, subject: config.hostedOwnerSubject, username: 'new-username', email: 'owner@example.test' };
+    const correct = { issuer, acr, amr: ['pwd', 'mfa'], subject: config.hostedOwnerSubject, username: 'new-username', email: 'owner@example.test' };
     Object.assign(config, {
       oidcIssuerUrl: issuer,
       oidcClientId: 'test-hosted-client',
@@ -221,6 +221,8 @@ suite('isolated hosted workspace', () => {
       { ...correct, subject: 'UnapprovedSubject' },
       { ...correct, issuer: issuer.slice(0, -1) },
       { ...correct, acr: undefined },
+      { ...correct, amr: undefined },
+      { ...correct, amr: ['pwd'] },
     ]) {
       const response = await callback(claims);
       expect(response.statusCode).toBe(403);
