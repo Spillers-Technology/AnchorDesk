@@ -25,6 +25,7 @@ export const config = {
   hostedOwnerIssuer: process.env.HOSTED_WORKSPACE_OWNER_ISSUER || '',
   hostedOwnerSubject: process.env.HOSTED_WORKSPACE_OWNER_SUBJECT || '',
   hostedOidcRequiredAcr: process.env.HOSTED_OIDC_REQUIRED_ACR || '',
+  hostedOidcDiscoveryUrl: process.env.HOSTED_OIDC_DISCOVERY_URL || '',
 
   // Database (required)
   databaseUrl: process.env.DATABASE_URL || '',

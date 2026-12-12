@@ -35,12 +35,27 @@ let configCache: { key: string; cfg: oidc.Configuration } | null = null;
 
 async function discover(s: AuthSetting): Promise<oidc.Configuration> {
   if (!s.oidcIssuerUrl || !s.oidcClientId) throw new Error('OIDC is not configured');
-  const key = `${s.oidcIssuerUrl}|${s.oidcClientId}`;
+  const hosted = hostedOidcEnabled();
+  const discoveryUrl = hosted && config.hostedOidcDiscoveryUrl ? config.hostedOidcDiscoveryUrl : s.oidcIssuerUrl;
+  const key = `${s.oidcIssuerUrl}|${s.oidcClientId}|${discoveryUrl}`;
   if (configCache?.key === key) return configCache.cfg;
 
   const auth = s.oidcClientSecret ? oidc.ClientSecretPost(s.oidcClientSecret) : oidc.None();
-  const cfg = await oidc.discovery(new URL(s.oidcIssuerUrl), s.oidcClientId, undefined, auth);
-  if (hostedOidcEnabled()) oidc.enableNonRepudiationChecks(cfg);
+  const cfg = await oidc.discovery(new URL(discoveryUrl), s.oidcClientId, undefined, auth);
+  if (hosted) {
+    const metadata = cfg.serverMetadata();
+    const issuerOrigin = new URL(s.oidcIssuerUrl).origin;
+    const sameOrigin = (uri: string | undefined) => {
+      if (!uri || !URL.canParse(uri)) return false;
+      const endpoint = new URL(uri);
+      return endpoint.origin === issuerOrigin && !endpoint.username && !endpoint.password && !endpoint.hash;
+    };
+    if (metadata.issuer !== s.oidcIssuerUrl ||
+        ![metadata.authorization_endpoint, metadata.token_endpoint, metadata.jwks_uri].every(sameOrigin)) {
+      throw new Error('Hosted OIDC metadata does not match the bound issuer origin');
+    }
+    oidc.enableNonRepudiationChecks(cfg);
+  }
   configCache = { key, cfg };
   return cfg;
 }

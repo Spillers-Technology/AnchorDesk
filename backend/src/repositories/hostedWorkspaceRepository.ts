@@ -58,6 +58,13 @@ export async function bootstrapHostedWorkspace(): Promise<void> {
       (config.oidcRedirectUri && config.oidcRedirectUri !== `${config.appBaseUrl}/api/auth/oidc/callback`))) {
     throw new Error('Hosted OIDC requires the bound HTTPS issuer, dedicated client, exact callback URL and MFA assurance value');
   }
+  if (config.hostedOidcDiscoveryUrl) {
+    const discovery = URL.canParse(config.hostedOidcDiscoveryUrl) ? new URL(config.hostedOidcDiscoveryUrl) : null;
+    if (!oidc || !discovery || discovery.origin !== issuer.origin || discovery.username || discovery.password ||
+        discovery.search || discovery.hash || !discovery.pathname.endsWith('/.well-known/openid-configuration')) {
+      throw new Error('Hosted OIDC discovery must be a well-known document on the bound issuer origin');
+    }
+  }
   if (!oidc && (!config.authLocalEnabled || !config.mfaRequired || config.oidcClientId || config.hostedOidcRequiredAcr)) {
     throw new Error('Hosted staging requires local MFA or a complete hosted OIDC configuration');
   }
