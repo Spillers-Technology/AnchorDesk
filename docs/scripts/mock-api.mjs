@@ -2296,6 +2296,32 @@ export async function handleApi(route) {
     });
   }
 
+  if (method === "GET" && ["/projects/1/rollup", "/tickets/107/rollup"].includes(apiPath)) {
+    const parent = apiPath.startsWith("/tickets/");
+    const rows = parent ? ticketRows.filter((ticket) => ticket.parentId === 107) : [ticketRows[0]];
+    const items = rows.map((ticket) => {
+      const done = ticket.status === "Resolved";
+      return {
+        id: ticket.id, title: ticket.title, ticketNumber: ticket.ticketNumber,
+        priority: ticket.priority, status: ticket.status, assignee: ticket.assignee,
+        parentId: ticket.parentId ?? null, projectId: ticket.projectId ?? null,
+        dueAt: daysFromNow(1, 14), done, overdue: false,
+        checklistDone: done ? 3 : 1, checklistTotal: 3,
+        noteCount: 2, lastNoteAt: daysFromNow(-1, 12),
+        nextItem: done ? null : {
+          text: parent ? "Verify the recovered database with the application owner" : "Verify connectivity after ISP failover",
+          dueAt: daysFromNow(1, 9),
+        },
+      };
+    });
+    return json(route, {
+      name: parent ? "#10488 ERP outage coordination" : projects[0].name,
+      total: items.length, done: items.filter((item) => item.done).length,
+      waiting: 0, overdue: 0, unplanned: 0, checklistTotal: items.length * 3,
+      checklistDone: items.reduce((sum, item) => sum + item.checklistDone, 0),
+      page: 1, pageSize: 25, filteredTotal: items.length, items,
+    });
+  }
   if (method === "GET" && apiPath === "/projects") return json(route, projects);
   if (method === "GET" && apiPath === "/contracts") return json(route, contracts);
   if (method === "GET" && apiPath === "/netviz/status") {

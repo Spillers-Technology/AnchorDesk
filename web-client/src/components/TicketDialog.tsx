@@ -78,6 +78,7 @@ interface TicketDialogProps {
   onNotesChanged?: () => void;
   /** Opens another ticket without leaving the ticket cockpit. */
   onOpenTicket?: (ticketId: number) => void;
+  onOpenRollup?: (parentId: number) => void;
 }
 
 /** Prefill payload for the email composer (set when replying to a message). */
@@ -96,6 +97,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
   onUpdated,
   onNotesChanged,
   onOpenTicket,
+  onOpenRollup,
 }) => {
   const isPhone = useIsPhone();
   const [title, setTitle] = useState(ticket.ticketTitle);
@@ -734,6 +736,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
                 doneChildren={doneChildren}
                 canWrite={canMutate}
                 onOpenTicket={onOpenTicket}
+                onOpenRollup={onOpenRollup}
                 onChanged={() => {
                   reloadFull();
                   onUpdated?.("parentId");
@@ -1290,6 +1293,7 @@ function TicketRelationsCard({
   doneChildren,
   canWrite,
   onOpenTicket,
+  onOpenRollup,
   onChanged,
   onError,
 }: {
@@ -1299,6 +1303,7 @@ function TicketRelationsCard({
   doneChildren: number;
   canWrite: boolean;
   onOpenTicket?: (ticketId: number) => void;
+  onOpenRollup?: (parentId: number) => void;
   onChanged: () => void;
   onError: (message: string) => void;
 }) {
@@ -1438,6 +1443,9 @@ function TicketRelationsCard({
           <Typography variant="body2" color="text.secondary">No child tickets.</Typography>
         ) : (
           <Stack spacing={0.5}>
+            {onOpenRollup && ticketId != null && (
+              <Button variant="outlined" onClick={() => onOpenRollup(ticketId)}>View child rollup</Button>
+            )}
             {children.map((child) => (
               <Button
                 key={child.id}

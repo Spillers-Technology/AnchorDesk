@@ -373,6 +373,25 @@ async function captureDevice(browser, device) {
       await shoot(page, device, "cards");
     }
 
+    if (view("child-rollup")) {
+      await page.getByText("ERP outage coordination", { exact: true }).first().dispatchEvent("click");
+      await page.getByRole("button", { name: "View child rollup" }).click();
+      await page.getByText("4 of 6 items checked", { exact: true }).waitFor({ timeout: 20_000 });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await shoot(page, device, "child-rollup");
+    }
+
+    if (view("projects")) {
+      if (view("child-rollup")) {
+        await page.getByRole("button", { name: "Projects", exact: true }).click();
+      } else {
+        await openDrawer(page, "Projects");
+      }
+      await page.getByText("1 of 3 items checked", { exact: true }).waitFor({ timeout: 20_000 });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await shoot(page, device, "projects");
+    }
+
     const reportSections = [
       { view: "reports-volume", testId: "report-volume" },
       { view: "reports-durations", testId: "report-durations" },
