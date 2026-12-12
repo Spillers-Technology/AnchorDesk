@@ -111,6 +111,7 @@ export function setMyKanbanColumns(kanbanColumns: string[] | null) {
 export interface LoginOptions {
   local: boolean;
   oidc: boolean;
+  socialProviders?: Array<"google" | "microsoft">;
   saml: boolean;
 }
 

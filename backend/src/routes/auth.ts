@@ -135,7 +135,11 @@ export async function authRoutes(server: FastifyInstance) {
   // Which login methods to render on the login screen.
   server.get('/auth/config', async (_req, reply) => {
     const settings = await getAuthSettings();
-    return reply.send(toLoginOptions(settings));
+    const options = toLoginOptions(settings);
+    const socialProviders = hostedOidcEnabled()
+      ? (['google', 'microsoft'] as const).filter((provider) => config.hostedOidcSocialProviders.includes(provider))
+      : [];
+    return reply.send(socialProviders.length ? { ...options, socialProviders } : options);
   });
 
   // Throttle credential-guessing on the password + MFA endpoints.
@@ -525,6 +529,10 @@ export async function authRoutes(server: FastifyInstance) {
       // Reconstruct the exact registered redirect URI + the incoming query.
       const currentUrl = new URL(oidcRedirectUri(settings));
       currentUrl.search = new URL(req.url, config.appBaseUrl).search;
+      if (hostedOidcEnabled() && currentUrl.searchParams.get('error') === 'access_denied' &&
+          currentUrl.searchParams.get('state') === checks.state) {
+        return reply.redirect(`${config.appBaseUrl}/?authError=cancelled`);
+      }
 
       const result = await oidcService.completeLogin(currentUrl.href, checks);
       if (hostedOidcEnabled()) {

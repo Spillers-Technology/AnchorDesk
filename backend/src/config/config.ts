@@ -31,6 +31,7 @@ export const config = {
     publicUrl: process.env.FLYW8T_HOSTED_PUBLIC_URL || '',
     token: process.env.FLYW8T_HOSTED_HANDOFF_TOKEN || '',
   },
+  hostedOidcSocialProviders: (process.env.HOSTED_OIDC_SOCIAL_PROVIDERS || '').split(',').map((value) => value.trim()),
 
   // Database (required)
   databaseUrl: process.env.DATABASE_URL || '',
