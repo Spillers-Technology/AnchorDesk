@@ -34,7 +34,7 @@ export function toPublic(u: User): PublicUser {
     ...(config.hostedWorkspaceId && {
       hostedWorkspace: true as const,
       staffSeatLimit: HOSTED_STAFF_LIMIT,
-      attendedScreenView: u.isActive && u.role === 'technician' && attendedScreenView === true,
+      attendedScreenView: u.isActive && canHoldAttendedScreenView(u.role) && attendedScreenView === true,
     }),
   };
 }
@@ -151,6 +151,10 @@ export interface UpdateUserInput {
 
 export class HostedStaffValidationError extends Error {}
 
+export function canHoldAttendedScreenView(role: UserRole) {
+  return role === 'technician' || role === 'workspace_owner';
+}
+
 export async function update(id: number, input: UpdateUserInput, actor: string): Promise<User> {
   if (config.hostedWorkspaceId) {
     return withHostedStaffLock((db) => updateUser(id, input, actor, db));
@@ -176,9 +180,9 @@ async function updateUser(id: number, input: UpdateUserInput, actor: string, db:
     }
     if (!before.isActive && input.isActive === true) await assertStaffSeat(db);
 
-    const eligible = (input.isActive ?? before.isActive) && (input.role ?? before.role) === 'technician';
+    const eligible = (input.isActive ?? before.isActive) && canHoldAttendedScreenView(input.role ?? before.role);
     if (input.attendedScreenView === true && !eligible) {
-      throw new HostedStaffValidationError('Attended screen view requires an active technician account');
+      throw new HostedStaffValidationError('Attended screen view requires an active technician or the workspace owner');
     }
     data.attendedScreenView = eligible
       ? input.attendedScreenView ?? before.attendedScreenView

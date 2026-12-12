@@ -123,7 +123,11 @@ suite('isolated hosted workspace', () => {
     expect((await app.inject({ method: 'POST', url: '/tickets/42/email', cookies: ownerCookie })).statusCode).toBe(403);
     expect((await add('admin', 'admin')).statusCode).toBe(400);
     expect((await update(ownerId, { isActive: false })).statusCode).toBe(400);
-    expect((await update(ownerId, { attendedScreenView: true })).statusCode).toBe(400);
+    const ownerMe = () => app.inject({ url: '/auth/me', cookies: ownerCookie });
+    expect((await ownerMe()).json().user.attendedScreenView).toBe(false);
+    expect((await update(ownerId, { attendedScreenView: true })).json().attendedScreenView).toBe(true);
+    expect((await ownerMe()).json().user.attendedScreenView).toBe(true);
+    expect((await update(ownerId, { attendedScreenView: false })).json().attendedScreenView).toBe(false);
 
     const created = await add('technician');
     expect(created.statusCode).toBe(201);

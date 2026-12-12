@@ -153,7 +153,7 @@ function toAuthUser(u: {
     ...(config.hostedWorkspaceId && {
       hostedWorkspace: true as const,
       staffSeatLimit: HOSTED_STAFF_LIMIT,
-      attendedScreenView: u.role === 'technician' && u.attendedScreenView === true,
+      attendedScreenView: userRepo.canHoldAttendedScreenView(u.role) && u.attendedScreenView === true,
     }),
     themePref: u.themePref ?? null,
     kanbanColumns: Array.isArray(u.kanbanColumns)

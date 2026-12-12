@@ -104,7 +104,7 @@ export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspac
         : u.authProvider === "local"
           ? <StatusChip tone="warning" label="MFA off" />
           : <StatusChip tone="neutral" label="MFA via IdP" title="Enforced by the identity provider, not AnchorDesk" />,
-      support: u.role === "technician" ? (
+      support: owner || u.role === "technician" ? (
         <Switch
           checked={!!u.attendedScreenView}
           disabled={!u.isActive}

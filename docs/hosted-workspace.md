@@ -6,7 +6,7 @@ Set `HOSTED_WORKSPACE_ID` to the workspace UUID and `HOSTED_WORKSPACE_OWNER_ISSU
 
 The initial named local account uses `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` and has the workspace-owner role. This account is for operator-controlled staging and recovery. Public onboarding requires a verified OIDC login bound to the recorded owner identity and an explicit invitation or identity allowlist for staff. The staging build disables staff SSO and public setup.
 
-The owner can add named local staff, with one seat per active account and up to 20 including the owner. Portal contacts use a separate requester identity. Deactivation invalidates sessions, returns a seat and clears a technician's attended screen-view grant. A return to technician or active status requires a new grant. The owner manages these grants under Staff access.
+The owner can add named local staff, with one seat per active account and up to 20 including the owner. Portal contacts use a separate requester identity. Deactivation invalidates sessions, returns a seat and clears a technician's attended screen-view grant. A return to technician or active status requires a new grant. The owner manages these grants under Staff access and can explicitly grant themself attended screen view.
 
 Hosted staging uses browser sessions for staff. Integration settings and legacy RMM routes and jobs, ticket email, API tokens, MCP, and live WebSockets are disabled. Customer portal verification mail, if offered, needs a separately scoped and rate-limited relay. Use a platform-owned relay dedicated to the workspace. Customers have no SMTP settings access.
 
