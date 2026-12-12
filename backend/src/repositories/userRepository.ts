@@ -92,26 +92,34 @@ export function inviteHostedOidcStaff(
   }
   return withHostedStaffLock(async (db) => {
     await assertStaffSeat(db);
-    const user = await db.user.create({
-      data: {
-        authProvider: 'oidc',
-        subject: input.subject,
-        username: input.username.trim().toLowerCase(),
-        displayName: input.displayName?.trim() || input.username,
-        email: input.email?.trim().toLowerCase() || null,
-        role: input.role ?? 'technician',
-      },
-    });
-    await audit.record({
-      entityType: 'user',
-      entityId: user.id,
-      action: 'create',
-      changedBy: actor,
-      newValue: { username: user.username, role: user.role, authProvider: 'oidc' },
-    }, db);
-    await projectHostedSupportGrant(db, input.subject, false);
-    return user;
+    return createHostedOidcStaff(db, input, actor);
   });
+}
+
+export async function createHostedOidcStaff(
+  db: Prisma.TransactionClient,
+  input: Omit<CreateLocalInput, 'passwordHash'> & { subject: string },
+  actor: string,
+): Promise<User> {
+  const user = await db.user.create({
+    data: {
+      authProvider: 'oidc',
+      subject: input.subject,
+      username: input.username.trim().toLowerCase(),
+      displayName: input.displayName?.trim() || input.username,
+      email: input.email?.trim().toLowerCase() || null,
+      role: input.role ?? 'technician',
+    },
+  });
+  await audit.record({
+    entityType: 'user',
+    entityId: user.id,
+    action: 'create',
+    changedBy: actor,
+    newValue: { username: user.username, role: user.role, authProvider: 'oidc' },
+  }, db);
+  await projectHostedSupportGrant(db, input.subject, false);
+  return user;
 }
 
 async function insertLocal(input: CreateLocalInput, actor: string, db: Prisma.TransactionClient): Promise<User> {

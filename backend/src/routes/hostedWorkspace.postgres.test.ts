@@ -5,10 +5,12 @@ import { registerAuthHook } from '../middleware/auth';
 import { bootstrapHostedWorkspace, HOSTED_STAFF_LIMIT } from '../repositories/hostedWorkspaceRepository';
 import * as userRepo from '../repositories/userRepository';
 import * as oidcService from '../services/auth/oidcService';
+import { mailTransport } from '../services/mail/SmtpMailTransport';
 import { generateSessionToken, hashSessionToken, SESSION_COOKIE } from '../services/auth/sessions';
 import { adminRoutes } from './admin';
 import { authRoutes } from './auth';
 import { HOSTED_SUPPORT_GRANT_FEED_PATH } from '../middleware/publicPaths';
+import { hostedStaffInvitationRoutes } from './hostedStaffInvitations';
 import { hostedSupportGrantFeedRoutes } from './hostedSupportGrantFeed';
 import { mailRoutes } from './mail';
 import { pingRoutes } from './ping';
@@ -16,7 +18,12 @@ import { userRoutes } from './users';
 
 // Hosted local staging never contacts the external OIDC provider.
 jest.mock('openid-client', () => ({}));
-jest.mock('../services/auth/oidcService', () => ({ completeLogin: jest.fn() }));
+jest.mock('../services/auth/oidcService', () => ({
+  completeLogin: jest.fn(),
+  startLogin: jest.fn(async () => ({
+    url: 'https://identity.example.test/authorize', state: 'state', nonce: 'nonce', codeVerifier: 'verifier',
+  })),
+}));
 const oidcClaims = jest.mocked(oidcService.completeLogin);
 const SIMULATED_SIGNED_TX = 'test-signed-transaction';
 
@@ -31,6 +38,7 @@ suite('isolated hosted workspace', () => {
   const app = Fastify();
   let ownerId: number;
   let ownerCookie: Record<string, string>;
+  const issuedTransactions = new Set<string>();
 
   async function session(userId: number) {
     const token = generateSessionToken();
@@ -77,17 +85,22 @@ suite('isolated hosted workspace', () => {
       request.cookies = match ? { [SESSION_COOKIE]: match[1] } : {};
     });
     app.addHook('onRequest', async (request) => {
-      if (request.headers['x-test-oidc-tx'] === SIMULATED_SIGNED_TX) {
-        request.cookies.mt_oidc_tx = SIMULATED_SIGNED_TX;
-      }
+      const transaction = request.headers['x-test-oidc-tx'];
+      if (typeof transaction === 'string') request.cookies.mt_oidc_tx = transaction;
+      const emailProof = request.headers['x-test-staff-email-tx'];
+      if (typeof emailProof === 'string') request.cookies.mt_staff_email_tx = emailProof;
     });
     app.decorateRequest('unsignCookie', (value: string) =>
       value === SIMULATED_SIGNED_TX
         ? { valid: true, renew: false, value: JSON.stringify({ state: 'state', nonce: 'nonce', codeVerifier: 'verifier' }) }
-        : { valid: false, renew: false, value: null });
+        : issuedTransactions.has(value)
+          ? { valid: true, renew: false, value: decodeURIComponent(value) }
+          : { valid: false, renew: false, value: null });
     app.decorateReply('clearCookie', function (this: FastifyReply) { return this; });
     app.decorateReply('setCookie', function (this: FastifyReply, name: string, value: string) {
-      return this.header('set-cookie', name + '=' + value);
+      const encoded = encodeURIComponent(value);
+      if (name === 'mt_oidc_tx' || name === 'mt_staff_email_tx') issuedTransactions.add(encoded);
+      return this.header('set-cookie', name + '=' + encoded);
     });
     await registerAuthHook(app);
     await app.register(userRoutes);
@@ -96,10 +109,12 @@ suite('isolated hosted workspace', () => {
     await app.register(mailRoutes);
     await app.register(pingRoutes);
     await app.register(hostedSupportGrantFeedRoutes);
+    await app.register(hostedStaffInvitationRoutes);
   });
 
   afterAll(async () => {
     await app.close();
+    await prisma.hostedStaffInvitation.deleteMany({ where: { username: { startsWith: PREFIX } } });
     await prisma.hostedSupportGrant.deleteMany({ where: { issuer: config.hostedOwnerIssuer } });
     Object.assign(config, original);
     await prisma.hostedWorkspace.deleteMany({ where: { id: WORKSPACE } });
@@ -320,6 +335,132 @@ suite('isolated hosted workspace', () => {
       next_cursor: deleted.revision.toString(),
       has_more: false,
     });
+  }, 30_000);
+
+  it('claims one staff seat for the verified invitation recipient and prevents duplicate, cross-recipient and cancelled claims', async () => {
+    const issue = (suffix: string, email: string) => app.inject({
+      method: 'POST', url: '/users/invitations', cookies: ownerCookie,
+      payload: { username: PREFIX + suffix, displayName: suffix, email, role: 'technician' },
+    });
+    const start = (url: string) => app.inject({
+      method: 'POST', url: '/auth/oidc/invite',
+      payload: { token: new URLSearchParams(new URL(url).hash.slice(1)).get('staff-invite') },
+    });
+    const first = await issue('invited-one', 'owner@example.test');
+    const second = await issue('invited-two', 'two@example.test');
+    const revoked = await issue('cancelled', 'cancelled@example.test');
+    expect(first.statusCode).toBe(201);
+    expect(first.headers['cache-control']).toBe('no-store');
+    expect(second.statusCode).toBe(201);
+    expect((await app.inject({
+      method: 'DELETE', url: '/users/invitations/' + revoked.json().id, cookies: ownerCookie,
+    })).statusCode).toBe(204);
+    expect((await start(revoked.json().url)).statusCode).toBe(403);
+    const activeBefore = await prisma.user.count({ where: { isActive: true } });
+    expect(activeBefore).toBe(HOSTED_STAFF_LIMIT - 1);
+    const starts = await Promise.all([start(first.json().url), start(second.json().url)]);
+    expect(starts.map((response) => response.statusCode)).toEqual([200, 200]);
+    expect(starts[0].json().url).toBe('https://identity.example.test/authorize');
+    const transactions = starts.map((response) => String(response.headers['set-cookie']).split('=')[1]);
+
+    const identity = {
+      issuer: config.hostedOwnerIssuer, acr: config.hostedOidcRequiredAcr, amr: ['mfa'],
+      subject: 'VerifiedInviteOne', username: 'different-from-label', email: 'owner@example.test', emailVerified: true,
+    };
+    const contender = { ...identity, subject: 'VerifiedInviteTwo', email: 'two@example.test' };
+    const claims = new Map<string, oidcService.OidcResult>([
+      ['unverified', { ...identity, emailVerified: false }],
+      ['wrong-recipient', { ...identity, email: 'other@example.test' }],
+      ['first', identity],
+      ['second', contender],
+    ]);
+    oidcClaims.mockImplementation(async (url) => claims.get(new URL(url).searchParams.get('code')!)!);
+    const finish = (code: string, index: number) => app.inject({
+      url: '/auth/oidc/callback?code=' + code + '&state=state',
+      headers: { 'x-test-oidc-tx': transactions[index] },
+    });
+    expect((await finish('unverified', 0)).statusCode).toBe(403);
+    expect((await finish('wrong-recipient', 0)).statusCode).toBe(403);
+    expect(await prisma.user.count({ where: { isActive: true } })).toBe(activeBefore);
+
+    const codes = ['first', 'second'];
+    const results = await Promise.all(codes.map(finish));
+    expect(results.map((response) => response.statusCode).sort()).toEqual([302, 409]);
+    const accepted = results.findIndex((response) => response.statusCode === 302);
+    expect((await finish(codes[accepted], accepted)).statusCode).toBe(403);
+    expect(await prisma.user.count({ where: { isActive: true } })).toBe(HOSTED_STAFF_LIMIT);
+    const winner = await prisma.user.findUniqueOrThrow({
+      where: { authProvider_subject: { authProvider: 'oidc', subject: claims.get(codes[accepted])!.subject } },
+    });
+    expect(winner.id).not.toBe(ownerId);
+    expect(winner.attendedScreenView).toBe(false);
+    expect((await update(winner.id, { isActive: false })).statusCode).toBe(200);
+    expect((await finish(codes[1 - accepted], 1 - accepted)).statusCode).toBe(302);
+    expect((await prisma.user.findUniqueOrThrow({
+      where: { authProvider_subject: { authProvider: 'oidc', subject: identity.subject } },
+    })).email).toBe('owner@example.test');
+  }, 30_000);
+
+  it('sends a one-use challenge only to the stored recipient and requires the original signed-in browser', async () => {
+    config.hostedStaffInviteEmailEnabled = true;
+    const active = await prisma.user.findFirstOrThrow({
+      where: { username: { startsWith: PREFIX + 'invited-' }, isActive: true },
+    });
+    expect((await update(active.id, { isActive: false })).statusCode).toBe(200);
+    const rooms = await prisma.user.count({ where: { isActive: true } });
+    const issue = await app.inject({
+      method: 'POST', url: '/users/invitations', cookies: ownerCookie,
+      payload: { username: PREFIX + 'email-proof', email: 'invited@example.test', role: 'technician' },
+    });
+    expect(issue.statusCode).toBe(201);
+    const start = await app.inject({
+      method: 'POST', url: '/auth/oidc/invite',
+      payload: { token: new URLSearchParams(new URL(issue.json().url).hash.slice(1)).get('staff-invite') },
+    });
+    expect(start.statusCode).toBe(200);
+    const txCookie = String(start.headers['set-cookie']).split('=')[1];
+    oidcClaims.mockResolvedValue({
+      issuer: config.hostedOwnerIssuer, acr: config.hostedOidcRequiredAcr, amr: ['mfa'],
+      subject: 'MailVerifiedStaff', username: 'mail-verified',
+      email: 'unverified-provider@example.test', emailVerified: false,
+    });
+    const callback = () => app.inject({
+      url: '/auth/oidc/callback?code=mail-provider&state=state', headers: { 'x-test-oidc-tx': txCookie },
+    });
+    const configured = jest.spyOn(mailTransport, 'isConfigured').mockResolvedValue(false);
+    const send = jest.spyOn(mailTransport, 'send').mockResolvedValue({ messageId: '<staff-invite@example.test>' });
+    try {
+      expect((await callback()).statusCode).toBe(403);
+      expect(send).not.toHaveBeenCalled();
+      configured.mockResolvedValue(true);
+      const sent = await callback();
+      expect(sent.statusCode).toBe(302);
+      expect(sent.headers.location).toBe(config.appBaseUrl + '/?authError=invite-email-required');
+      expect(await prisma.user.count({ where: { isActive: true } })).toBe(rooms);
+      expect(send).toHaveBeenCalledTimes(1);
+      const message = send.mock.calls[0][0];
+      expect(message.to).toBe('invited@example.test');
+      const token = /staff-proof=(adv_[a-f0-9]{64})/.exec(message.text ?? '')?.[1];
+      expect(token).toBeDefined();
+      const cookie = String(sent.headers['set-cookie']).split('=')[1];
+      expect((await callback()).statusCode).toBe(403);
+      expect(send).toHaveBeenCalledTimes(1);
+
+      const redeem = (value: string | undefined, tx: string | undefined) => app.inject({
+        method: 'POST', url: '/auth/oidc/invite/email-proof',
+        ...(tx ? { headers: { 'x-test-staff-email-tx': tx } } : {}),
+        payload: { token: value },
+      });
+      expect((await redeem(token, undefined)).statusCode).toBe(401);
+      expect((await redeem('adv_' + '0'.repeat(64), cookie)).statusCode).toBe(403);
+      const proof = await redeem(token, cookie);
+      expect(proof.statusCode).toBe(200);
+      expect(proof.json().user).toMatchObject({ email: 'invited@example.test', subject: 'MailVerifiedStaff', attendedScreenView: false });
+      expect((await redeem(token, cookie)).statusCode).toBe(403);
+    } finally {
+      configured.mockRestore();
+      send.mockRestore();
+    }
   }, 30_000);
 
 });

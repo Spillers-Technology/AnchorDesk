@@ -34,7 +34,7 @@ import * as api from "../../api/client";
 import { useIsPhone } from "../../theme/useIsPhone";
 import ConfirmDialog from "./ConfirmDialog";
 import PanelSearch, { rowMatches } from "./PanelSearch";
-import { AdminPage, EmptyRow, EmptyState, PanelError, PanelLoading, StatusChip, When, errText, initials, useAdminToast, useAsync } from "./kit";
+import { AdminPage, CopyField, EmptyRow, EmptyState, PanelError, PanelLoading, StatusChip, When, errText, initials, useAdminToast, useAsync } from "./kit";
 
 const ROLES = [
   { id: "admin", label: "Admin", hint: "Everything, including this console" },
@@ -45,6 +45,9 @@ const MIN_PASSWORD = 10;
 
 export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspace?: boolean }) {
   const { data, loading, error, reload } = useAsync(() => api.listUsers());
+  const hostedOidc = !!data?.some((u) => u.hostedOidc);
+  const invites = useAsync(() => hostedOidc ? api.listStaffInvitations() : Promise.resolve([]), [hostedOidc]);
+  const [issuedInvite, setIssuedInvite] = useState<(api.StaffInvitation & { url: string }) | null>(null);
   const toast = useAdminToast();
   const isPhone = useIsPhone();
   const [q, setQ] = useState("");
@@ -64,7 +67,6 @@ export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspac
   const activeCount = users.filter((u) => u.isActive).length;
   const seatLimit = hostedWorkspace ? users.find((u) => u.staffSeatLimit)?.staffSeatLimit : undefined;
   const full = seatLimit !== undefined && activeCount >= seatLimit;
-  const hostedOidc = users.some((u) => u.hostedOidc);
   const roles = hostedWorkspace ? ROLES.filter((r) => r.id !== "admin") : ROLES;
   const admins = users.filter((u) => u.role === "admin" && u.isActive).length;
   const withoutMfa = users.filter((u) => u.isActive && u.authProvider === "local" && !u.mfaEnabled).length;
@@ -258,17 +260,50 @@ export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspac
       </Paper>
       )}
 
+      {hostedOidc && (invites.error || !!invites.data?.length) && (
+        <Stack spacing={1} sx={{ mt: 1 }}>
+          <Typography variant="subtitle2">Pending invitations</Typography>
+          {invites.error && <PanelError message={invites.error} onRetry={invites.reload} />}
+          {invites.data?.map((invite) => (
+            <Stack key={invite.id} direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+              <Typography variant="body2" sx={{ flexGrow: 1, overflowWrap: "anywhere" }}>{invite.email}</Typography>
+              <Button size="small" onClick={() => void toast.run(
+                () => api.cancelStaffInvitation(invite.id), "Invitation cancelled",
+              ).then((ok) => { if (ok) invites.reload(); })}>Cancel invitation</Button>
+            </Stack>
+          ))}
+        </Stack>
+      )}
+      <Dialog open={!!issuedInvite} onClose={() => setIssuedInvite(null)} fullWidth maxWidth="sm">
+        <DialogTitle>Staff invitation</DialogTitle>
+        <DialogContent dividers>
+          {issuedInvite && (
+            <Stack spacing={2}>
+              <Typography variant="body2">Send this link to {issuedInvite.email}. They can use it once within 48 hours.</Typography>
+              <CopyField label="Invitation link" value={issuedInvite.url} />
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions><Button onClick={() => setIssuedInvite(null)}>Done</Button></DialogActions>
+      </Dialog>
       <CreateUserDialog
         open={creating}
         hostedWorkspace={hostedWorkspace}
         hostedOidc={hostedOidc}
         onClose={() => setCreating(false)}
         onCreate={async (form) => {
-          const { password, oidcSubject, ...staff } = form;
-          await api.createUser(hostedOidc ? { ...staff, oidcSubject } : { ...staff, password });
-          setCreating(false);
-          toast.notify(true, `${form.displayName || form.username} can now sign in`);
-          reload();
+          const { password, ...staff } = form;
+          if (hostedOidc) {
+            const invite = await api.issueStaffInvitation(staff);
+            setCreating(false);
+            setIssuedInvite(invite);
+            invites.reload();
+          } else {
+            await api.createUser({ ...staff, password });
+            setCreating(false);
+            toast.notify(true, `${form.displayName || form.username} can now sign in`);
+            reload();
+          }
         }}
       />
       <ResetPasswordDialog
@@ -308,7 +343,7 @@ function UserAvatar({ name }: { name: string }) {
   );
 }
 
-const EMPTY_USER = { username: "", password: "", oidcSubject: "", displayName: "", email: "", role: "technician" };
+const EMPTY_USER = { username: "", password: "", displayName: "", email: "", role: "technician" };
 
 function CreateUserDialog({ open, onClose, onCreate, hostedWorkspace, hostedOidc }: { open: boolean; onClose: () => void; onCreate: (form: typeof EMPTY_USER) => Promise<void>; hostedWorkspace: boolean; hostedOidc: boolean }) {
   const isPhone = useIsPhone();
@@ -325,7 +360,7 @@ function CreateUserDialog({ open, onClose, onCreate, hostedWorkspace, hostedOidc
   };
   return (
     <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" fullScreen={isPhone}>
-      <DialogTitle>{hostedOidc ? "Invite staff by identity" : "Add local account"}</DialogTitle>
+      <DialogTitle>{hostedOidc ? "Invite staff" : "Add local account"}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
           {error && <Alert severity="error">{error}</Alert>}
@@ -334,15 +369,7 @@ function CreateUserDialog({ open, onClose, onCreate, hostedWorkspace, hostedOidc
             <TextField fullWidth label="Display name" value={form.displayName} onChange={(e) => set("displayName", e.target.value)} />
           </Stack>
           <TextField required={hostedWorkspace} label="Email" type="email" value={form.email} onChange={(e) => set("email", e.target.value)} />
-          {hostedOidc ? (
-            <TextField
-              required
-              label="OIDC subject"
-              value={form.oidcSubject}
-              helperText="Use the exact person identifier from the workspace's identity provider."
-              onChange={(e) => set("oidcSubject", e.target.value)}
-            />
-          ) : <TextField
+          {!hostedOidc && <TextField
             required
             label="Initial password"
             type="password"
@@ -366,8 +393,8 @@ function CreateUserDialog({ open, onClose, onCreate, hostedWorkspace, hostedOidc
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>Cancel</Button>
-        <Button variant="contained" disabled={busy || !form.username.trim() || (hostedOidc ? !form.oidcSubject : form.password.length < MIN_PASSWORD) || (hostedWorkspace && !form.email.trim())} onClick={() => void submit()}>
-          {busy ? "Saving…" : hostedOidc ? "Authorize sign-in" : "Create user"}
+        <Button variant="contained" disabled={busy || !form.username.trim() || (!hostedOidc && form.password.length < MIN_PASSWORD) || (hostedWorkspace && !form.email.trim())} onClick={() => void submit()}>
+          {busy ? "Saving…" : hostedOidc ? "Create invitation" : "Create user"}
         </Button>
       </DialogActions>
     </Dialog>
