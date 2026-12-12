@@ -26,7 +26,13 @@ export const config = {
   hostedOwnerSubject: process.env.HOSTED_WORKSPACE_OWNER_SUBJECT || '',
   hostedOidcRequiredAcr: process.env.HOSTED_OIDC_REQUIRED_ACR || '',
   hostedSupportGrantReadToken: process.env.HOSTED_SUPPORT_GRANT_READ_TOKEN || '',
+  hostedStaffInviteEmailEnabled: process.env.HOSTED_STAFF_INVITE_EMAIL_ENABLED === 'true',
   hostedOidcDiscoveryUrl: process.env.HOSTED_OIDC_DISCOVERY_URL || '',
+  hostedSupport: {
+    apiUrl: process.env.FLYW8T_HOSTED_API_URL || '',
+    publicUrl: process.env.FLYW8T_HOSTED_PUBLIC_URL || '',
+    token: process.env.FLYW8T_HOSTED_HANDOFF_TOKEN || '',
+  },
   hostedOidcSocialProviders: (process.env.HOSTED_OIDC_SOCIAL_PROVIDERS || '').split(',').map((value) => value.trim()),
 
   // Database (required)

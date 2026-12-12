@@ -50,6 +50,7 @@ import RichTextEditor from "./RichTextEditor";
 import ProjectPicker from "./ProjectPicker";
 import { isRichDescription, renderTicketDescription } from "../ticketDescription";
 import HtmlContent from "./HtmlContent";
+import AttendedSupportCard from "./AttendedSupportCard";
 import RunScriptDialog from "./RunScriptDialog";
 import SlaChip from "./SlaChip";
 import SyncBadges from "./SyncBadges";
@@ -1002,7 +1003,10 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
             {/* Time tracking */}
             <TimeCard minutes={timeMinutes} entries={timeEntries} onLog={logTime} onLogRange={logTimeRange} onDelete={deleteTimeEntry} onEdit={editTimeEntry} />
 
-            {currentUser?.hostedWorkspace && currentUser?.attendedScreenView && (
+            {currentUser?.hostedSupport && ticket.localId != null && effectiveMergedIntoId == null && (
+              <AttendedSupportCard key={ticket.localId} ticketId={ticket.localId} canRequest={!!currentUser?.attendedScreenView} />
+            )}
+            {currentUser?.hostedWorkspace && !currentUser?.hostedSupport && currentUser?.attendedScreenView && (
               <Alert severity="info" sx={{ mt: 2 }}>Your workspace owner granted attended screen view. Flyw8t connection pending.</Alert>
             )}
             {/* Linked devices */}

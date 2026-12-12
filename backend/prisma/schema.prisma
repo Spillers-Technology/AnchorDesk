@@ -189,6 +189,23 @@ model HostedWorkspace {
   @@map("hosted_workspace")
 }
 
+// Durable correlation for a Flyw8t handoff. Resume/consent URLs stay ephemeral.
+model HostedSupportHandoff {
+  id          String   @id @db.Uuid
+  ticketId    Int      @map("ticket_id")
+  requestedBy Int      @map("requested_by")
+  actor       String   @db.VarChar(150)
+  sessionId   String?  @db.Uuid @map("session_id")
+  state       String   @db.VarChar(32)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@map("hosted_support_handoffs")
+}
+
 // Last desired grant per verified identity. False rows survive user deletion.
 model HostedSupportGrant {
   issuer   String
@@ -199,6 +216,28 @@ model HostedSupportGrant {
   @@id([issuer, subject])
   @@map("hosted_support_grants")
 }
+
+model HostedStaffInvitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  tokenHash   String    @unique @db.VarChar(64) @map("token_hash")
+  username    String    @db.VarChar(100)
+  displayName String    @db.VarChar(150) @map("display_name")
+  email       String    @db.VarChar(255)
+  role        UserRole
+  issuedBy    Int       @map("issued_by")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  expiresAt   DateTime  @map("expires_at")
+  redeemedAt  DateTime? @map("redeemed_at")
+  cancelledAt DateTime? @map("cancelled_at")
+  emailProofHash String? @map("email_proof_hash") @db.VarChar(64)
+  emailProofSubject String? @map("email_proof_subject") @db.VarChar(255)
+  emailProofExpiresAt DateTime? @map("email_proof_expires_at")
+  emailProofAttempts Int @default(0) @map("email_proof_attempts")
+
+  @@index([expiresAt])
+  @@map("hosted_staff_invitations")
+}
+
 
 
 // Generic key/value settings store (jsonb), used for integration config that an
@@ -421,6 +460,8 @@ model Ticket {
   // (Postgres treats NULLs as distinct, so legacy unattached rows are not
   // constrained against each other — the boot migration attaches them, and new
   // ingests always record their resolved connection.)
+  hostedSupportHandoffs HostedSupportHandoff[]
+
   @@unique([externalId, externalProvider, syncConnectionId])
   @@index([syncConnectionId])
   @@index([syncJobId])

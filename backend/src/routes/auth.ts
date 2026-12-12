@@ -8,7 +8,11 @@
  */
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { config, hostedOidcEnabled } from '../config/config';
-import { withHostedStaffLock } from '../repositories/hostedWorkspaceRepository';
+import {
+  invalidateInvitationEmailProof, issueInvitationEmailProof, lookupInvitationHash,
+  redeemInvitationEmailProof, redeemStaffInvitation, STAFF_EMAIL_PROOF_TTL_SECONDS,
+} from '../repositories/hostedStaffInvitationRepository';
+import { HostedStaffLimitError, withHostedStaffLock } from '../repositories/hostedWorkspaceRepository';
 import * as userRepo from '../repositories/userRepository';
 import * as portalProfileRepo from '../repositories/userPortalProfileRepository';
 import { verifyPassword, hashPassword, MIN_PASSWORD_LENGTH } from '../services/auth/password';
@@ -27,10 +31,13 @@ import {
   portalProfileAvatarUrl,
   verifiesPortalProfileAvatarToken,
 } from '../services/portalProfileAvatar';
+import { hasPrismaCode } from '../util/prismaErrors';
+import { mailTransport } from '../services/mail/SmtpMailTransport';
 import { getPortal } from '../services/settingsService';
 
 const OIDC_TX_COOKIE = 'mt_oidc_tx';
 const MFA_COOKIE = 'mt_mfa';
+const STAFF_EMAIL_COOKIE = 'mt_staff_email_tx';
 
 // Known UI palette ids (mirrors web-client/src/theme.ts PALETTES). Used to
 // validate the /auth/theme preference so only real palette ids are persisted.
@@ -514,6 +521,46 @@ export async function authRoutes(server: FastifyInstance) {
     }
   });
 
+  server.post('/auth/oidc/invite', loginThrottle, async (req, reply) => {
+    if (!hostedOidcEnabled()) return reply.status(404).send();
+    const { token } = (req.body ?? {}) as { token?: unknown };
+    const inviteHash = await lookupInvitationHash(token);
+    if (!inviteHash) return reply.status(403).send({ error: 'This staff invitation is unavailable' });
+
+    const { url, state, nonce, codeVerifier } = await oidcService.startLogin();
+    reply.setCookie(OIDC_TX_COOKIE, JSON.stringify({ state, nonce, codeVerifier, inviteHash }), txCookieOptions(600));
+    reply.header('cache-control', 'no-store');
+    return { url };
+  });
+
+  server.post('/auth/oidc/invite/email-proof', loginThrottle, async (req, reply) => {
+    if (!hostedOidcEnabled() || !config.hostedStaffInviteEmailEnabled) return reply.status(404).send();
+    const raw = req.cookies[STAFF_EMAIL_COOKIE];
+    const cookie = raw ? req.unsignCookie(raw) : null;
+    if (!cookie?.valid || !cookie.value) {
+      return reply.status(401).send({ error: 'Open the email link in the browser where you signed in' });
+    }
+    const pending = JSON.parse(cookie.value) as { inviteHash: string; subject: string };
+    const { token } = (req.body ?? {}) as { token?: unknown };
+    try {
+      const authenticated = await withHostedStaffLock(async (db) => {
+        const user = await redeemInvitationEmailProof(db, { ...pending, token });
+        return user ? { user, token: await createStaffSessionToken(req, user.id, db) } : null;
+      });
+      if (!authenticated) return reply.status(403).send({ error: 'This email verification link is unavailable' });
+      reply.clearCookie(STAFF_EMAIL_COOKIE, { path: '/' });
+      setSessionCookie(reply, authenticated.token);
+      reply.header('cache-control', 'no-store');
+      return { user: userRepo.toPublic(authenticated.user) };
+    } catch (err) {
+      if (err instanceof HostedStaffLimitError) return reply.status(409).send({ error: err.message });
+      if (hasPrismaCode(err, 'P2002')) {
+        return reply.status(409).send({ error: 'This staff identity or username already exists. Ask your workspace owner.' });
+      }
+      throw err;
+    }
+  });
+
   server.get('/auth/oidc/callback', async (req: FastifyRequest, reply: FastifyReply) => {
     if (config.hostedWorkspaceId && !hostedOidcEnabled()) return reply.status(404).send();
     const raw = req.cookies?.[OIDC_TX_COOKIE];
@@ -524,14 +571,14 @@ export async function authRoutes(server: FastifyInstance) {
     reply.clearCookie(OIDC_TX_COOKIE, { path: '/' });
 
     try {
-      const checks = JSON.parse(unsigned.value) as { state: string; nonce: string; codeVerifier: string };
+      const checks = JSON.parse(unsigned.value) as { state: string; nonce: string; codeVerifier: string; inviteHash?: string };
       const settings = await getAuthSettings();
       // Reconstruct the exact registered redirect URI + the incoming query.
       const currentUrl = new URL(oidcRedirectUri(settings));
       currentUrl.search = new URL(req.url, config.appBaseUrl).search;
       if (hostedOidcEnabled() && currentUrl.searchParams.get('error') === 'access_denied' &&
           currentUrl.searchParams.get('state') === checks.state) {
-        return reply.redirect(`${config.appBaseUrl}/?authError=cancelled`);
+        return reply.redirect(`${config.appBaseUrl}/?authError=${checks.inviteHash ? 'invite-cancelled' : 'cancelled'}`);
       }
 
       const result = await oidcService.completeLogin(currentUrl.href, checks);
@@ -541,6 +588,10 @@ export async function authRoutes(server: FastifyInstance) {
           return reply.status(403).send({ error: 'This sign-in does not meet workspace requirements' });
         }
         const token = await withHostedStaffLock(async (db) => {
+          if (checks.inviteHash) {
+            const invited = await redeemStaffInvitation(db, checks.inviteHash, result);
+            return invited ? createStaffSessionToken(req, invited.id, db) : null;
+          }
           const user = await db.user.findUnique({
             where: { authProvider_subject: { authProvider: 'oidc', subject: result.subject } },
           });
@@ -552,6 +603,29 @@ export async function authRoutes(server: FastifyInstance) {
           }
           return createStaffSessionToken(req, user.id, db);
         });
+        if (!token && checks.inviteHash) {
+          if (!config.hostedStaffInviteEmailEnabled || !(await mailTransport.isConfigured())) {
+            return reply.status(403).send({ error: 'Use the verified address on this invitation, or ask your workspace owner about email verification' });
+          }
+          const proof = await issueInvitationEmailProof(checks.inviteHash, result.subject);
+          if (!proof) return reply.status(403).send({ error: 'This invitation is unavailable or already has an email verification in progress' });
+
+          try {
+            const url = config.appBaseUrl + '/#staff-proof=' + proof.token;
+            await mailTransport.send({
+              to: proof.email,
+              subject: 'Verify your AnchorDesk staff invitation',
+              text: 'Open this single-use link in the browser where you signed in to AnchorDesk:\n\n' +
+                url + '\n\nThe link expires in 10 minutes. If you did not request it, ignore this message.',
+            });
+          } catch {
+            await invalidateInvitationEmailProof(proof.id, proof.hash);
+            return reply.status(502).send({ error: 'Invitation email could not be sent. Contact your workspace owner.' });
+          }
+          reply.setCookie(STAFF_EMAIL_COOKIE, JSON.stringify({ inviteHash: checks.inviteHash, subject: result.subject }),
+            txCookieOptions(STAFF_EMAIL_PROOF_TTL_SECONDS));
+          return reply.redirect(`${config.appBaseUrl}/?authError=invite-email-required`);
+        }
         if (!token) return reply.status(403).send({ error: 'This identity has no active workspace invitation' });
         setSessionCookie(reply, token);
         return reply.redirect(config.appBaseUrl);
@@ -568,6 +642,10 @@ export async function authRoutes(server: FastifyInstance) {
       await createSession(reply, req, user);
       return reply.redirect(config.appBaseUrl);
     } catch (err) {
+      if (err instanceof HostedStaffLimitError) return reply.status(409).send({ error: err.message });
+      if (hostedOidcEnabled() && hasPrismaCode(err, 'P2002')) {
+        return reply.status(409).send({ error: 'This staff identity or username already exists. Ask your workspace owner.' });
+      }
       req.log.warn({ err }, 'OIDC callback failed');
       return reply.redirect(`${config.appBaseUrl}/?authError=oidc`);
     }

@@ -29,6 +29,7 @@ export interface OidcResult {
   username: string;
   displayName?: string;
   email?: string;
+  emailVerified?: boolean;
 }
 
 // Configuration is cached per (issuer, clientId); reset() drops it after edits.
@@ -116,5 +117,6 @@ export async function completeLogin(
     username,
     displayName: typeof claims.name === 'string' ? claims.name : undefined,
     email: typeof claims.email === 'string' ? claims.email : undefined,
+    emailVerified: claims.email_verified === true,
   };
 }

@@ -4,6 +4,8 @@ import formbody from '@fastify/formbody';
 import rateLimit from '@fastify/rate-limit';
 import multipart from '@fastify/multipart';
 import websocket from '@fastify/websocket';
+import { hostedSupportRoutes } from './routes/hostedSupport';
+import { hostedSupportConfig } from './services/hostedSupport';
 import { hostedSupportGrantFeedRoutes } from './routes/hostedSupportGrantFeed';
 import { ticketRoutes } from './routes/tickets';
 import { attachmentUploadRoutes } from './routes/attachmentUploads';
@@ -32,6 +34,7 @@ import { portalAuthRoutes } from './routes/portalAuth';
 import { portalRegistrationRoutes } from './routes/portalRegistration';
 import { portalRoutes } from './routes/portal';
 import { apiTokenRoutes } from './routes/apiTokens';
+import { hostedStaffInvitationRoutes } from './routes/hostedStaffInvitations';
 import { userRoutes } from './routes/users';
 import { integrationRoutes } from './routes/integrations';
 import { uiSettingsRoutes } from './routes/uiSettings';
@@ -70,6 +73,7 @@ import { backfillLegacyExternalRefs } from './repositories/deviceRepository';
 import { recoverInterruptedRuns } from './repositories/syncRunRepository';
 
 async function start() {
+  hostedSupportConfig();
   const server = fastify({ logger: true });
 
   // Cookie parsing (session + signed OIDC transaction cookies) and urlencoded
@@ -121,6 +125,7 @@ async function start() {
   server.register(portalRoutes);
   // Local user management is available to the hosted workspace owner.
   server.register(userRoutes);
+  server.register(hostedStaffInvitationRoutes);
   server.register(hostedSupportGrantFeedRoutes);
   // Interface preferences (read by all authed users; written by admins).
   server.register(uiSettingsRoutes);
@@ -134,6 +139,7 @@ async function start() {
 
   // Core local-DB routes (tickets, notes, history)
   server.register(ticketRoutes);
+  server.register(hostedSupportRoutes);
   // Ticket attachments (upload/download/delete; local-disk or S3 storage)
   server.register(attachmentRoutes);
   server.register(attachmentUploadRoutes, { portal: false });

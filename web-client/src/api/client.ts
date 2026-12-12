@@ -83,6 +83,7 @@ export interface AuthUser {
   email: string | null;
   role: "admin" | "technician" | "readonly" | "workspace_owner";
   hostedWorkspace?: true;
+  hostedSupport?: true;
   staffSeatLimit?: number;
   attendedScreenView?: boolean;
   authProvider: string;
@@ -117,6 +118,14 @@ export interface LoginOptions {
 /** Which login methods to show on the login screen (public endpoint). */
 export function getAuthConfig() {
   return request<LoginOptions>("/auth/config");
+}
+
+export function startStaffInvitation(token: string) {
+  return request<{ url: string }>("/auth/oidc/invite", { method: "POST", body: JSON.stringify({ token }) });
+}
+
+export function verifyStaffInvitationEmail(token: string) {
+  return request<{ user: AuthUser }>("/auth/oidc/invite/email-proof", { method: "POST", body: JSON.stringify({ token }) });
 }
 
 export interface LoginResult {
@@ -368,6 +377,27 @@ export function updateSavedView(id: number, data: Partial<SavedViewInput>) {
 }
 export function deleteSavedView(id: number) {
   return request<void>(`/views/${id}`, { method: "DELETE" });
+}
+
+export interface StaffInvitation {
+  id: string;
+  username: string;
+  displayName: string;
+  email: string;
+  role: string;
+  expiresAt: string;
+}
+
+export function listStaffInvitations() {
+  return request<StaffInvitation[]>("/users/invitations");
+}
+
+export function issueStaffInvitation(data: { username: string; displayName: string; email: string; role: string }) {
+  return request<StaffInvitation & { url: string }>("/users/invitations", { method: "POST", body: JSON.stringify(data) });
+}
+
+export function cancelStaffInvitation(id: string) {
+  return request<void>(`/users/invitations/${id}`, { method: "DELETE" });
 }
 
 export function createUser(data: {
@@ -667,6 +697,22 @@ export function listTickets(filters: TicketFilters = {}) {
     if (value !== "") params.set(`cf.${key}`, String(value));
   }
   return request<TicketPage>(`/tickets?${params}`);
+}
+
+export interface AttendedSupportHandoff {
+  id: string;
+  actor: string;
+  sessionId: string | null;
+  state: string;
+  statusUnavailable?: boolean;
+}
+
+export function listAttendedSupport(ticketId: number) {
+  return request<AttendedSupportHandoff[]>(`/tickets/${ticketId}/attended-support`);
+}
+
+export function prepareAttendedSupport(ticketId: number) {
+  return request<{ id: string; resumeUrl: string }>(`/tickets/${ticketId}/attended-support`, { method: "POST" });
 }
 
 export function getTicket(id: number) {

@@ -16,6 +16,8 @@ const PUBLIC_AUTH = [
   '/auth/logout',
   '/auth/oidc/login',
   '/auth/oidc/callback',
+  '/auth/oidc/invite',
+  '/auth/oidc/invite/email-proof',
   '/auth/saml/login',
   '/auth/saml/callback',
   '/auth/saml/metadata',
