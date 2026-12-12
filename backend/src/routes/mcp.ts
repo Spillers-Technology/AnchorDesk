@@ -6,6 +6,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { z } from 'zod';
 import * as tickets from '../repositories/ticketRepository';
+import { getProjectRollup } from '../repositories/projectRollup';
+import { rollupFilter, rollupId } from './projectRollupInputs';
 import { listProjects, ProjectValidationError } from '../repositories/projectRepository';
 import * as ticketFeedback from '../repositories/ticketFeedbackRepository';
 import * as notes from '../repositories/noteRepository';
@@ -50,6 +52,7 @@ export const READ_ONLY_MCP_TOOLS = new Set([
   'list_labels',
   'list_teams',
   'list_projects',
+  'get_project_rollup',
   'list_custom_fields',
   'list_saved_views',
   'search_kb_articles',
@@ -758,6 +761,24 @@ export function buildMcpServer(actor: string, userId: number, role: UserRole): M
     'List AnchorDesk projects with technician membership, contracts and their SLA targets.',
     {},
     async () => ({ content: [{ type: 'text', text: JSON.stringify(await listProjects(), null, 2) }] }),
+  );
+
+  server.tool(
+    'get_project_rollup',
+    'Read ticket and checklist totals, blockers, next items and note counts. Supply exactly one local ID. A project includes directly assigned tickets and their children once. A parent includes its children only. Filter affects the 25-row detail pages, never the totals.',
+    {
+      projectId: rollupId.optional().describe('Project ID from list_projects'),
+      parentId: rollupId.optional().describe('Local parent ticket ID, even without a project'),
+      page: rollupId.optional().default(1),
+      filter: rollupFilter.optional().default('all'),
+    },
+    async ({ projectId, parentId, page, filter }) => {
+      if ((projectId === undefined) === (parentId === undefined)) {
+        return textResult('Supply exactly one of projectId or parentId.', true);
+      }
+      const result = await getProjectRollup(projectId !== undefined ? { projectId } : { parentId: parentId! }, page, filter);
+      return result ? jsonResult(result) : textResult('Project or ticket not found.', true);
+    },
   );
 
   server.tool(

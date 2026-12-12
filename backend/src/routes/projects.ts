@@ -1,4 +1,6 @@
 import { FastifyInstance, FastifyReply } from 'fastify';
+import { rollupParam, rollupQuery } from './projectRollupInputs';
+import { getProjectRollup } from '../repositories/projectRollup';
 import { requireRole } from '../middleware/auth';
 import { parseId } from '../util/ids';
 import { isPlainRecord } from '../util/objects';
@@ -52,6 +54,18 @@ async function save(kind: 'project' | 'contract', id: number | null, body: unkno
 }
 
 export async function projectRoutes(server: FastifyInstance) {
+  for (const kind of ['projects', 'tickets'] as const) {
+    server.get<{ Params: { id: string } }>(`/${kind}/:id/rollup`, async (req, reply) => {
+      const id = rollupParam.safeParse(req.params.id);
+      const query = rollupQuery.safeParse(req.query);
+      if (!id.success || !query.success) return reply.status(400).send({ error: 'Invalid rollup ID, page or filter.' });
+      const scope = kind === 'projects' ? { projectId: id.data } : { parentId: id.data };
+      const result = await getProjectRollup(scope, query.data.page, query.data.filter);
+      if (!result) return reply.status(404).send({ error: 'Project or ticket not found.' });
+      return result;
+    });
+  }
+
   const adminOnly = { preHandler: requireRole('admin') };
   for (const [kind, list] of [['project', projects.listProjects], ['contract', projects.listContracts]] as const) {
     const path = `/${kind}s`;

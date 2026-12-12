@@ -111,7 +111,9 @@ import * as checklistTemplates from "../repositories/checklistTemplateRepository
 import * as portalRegistrations from "../repositories/portalRegistrationRepository";
 import * as kbArticles from "../repositories/kbArticleRepository";
 import * as reports from "../repositories/ticketEventRepository";
-import { buildMcpServer, MCP_SERVER_VERSION } from "./mcp";
+jest.mock("../repositories/projectRollup", () => ({ getProjectRollup: jest.fn() }));
+import { getProjectRollup } from "../repositories/projectRollup";
+import { buildMcpServer, isReadonlyMcpMessageAllowed, MCP_SERVER_VERSION } from "./mcp";
 
 type ToolCallResult = {
   content: Array<{ type: string; text?: string }>;
@@ -212,6 +214,25 @@ afterEach(async () => {
 });
 
 describe("MCP project workflow", () => {
+  it("discovers and reads project and parent rollups with a readonly client", async () => {
+    const client = await connect("readonly");
+    const name = "get_project_rollup";
+    const { tools } = await client.listTools();
+    expect(tools.find((tool) => tool.name === name)?.inputSchema.properties?.parentId).toBeDefined();
+    expect(isReadonlyMcpMessageAllowed({ method: "tools/call", params: { name } })).toBe(true);
+    const data = { name: "Warehouse", total: 2, checklistDone: 3, checklistTotal: 4, items: [] };
+    (getProjectRollup as jest.Mock).mockResolvedValueOnce(data).mockResolvedValueOnce(data).mockResolvedValueOnce(null);
+    expect(JSON.parse(resultText(await call(client, name, { projectId: 8 })))).toEqual(data);
+    expect(getProjectRollup).toHaveBeenCalledWith({ projectId: 8 }, 1, "all");
+    expect(JSON.parse(resultText(await call(client, name, { parentId: 42, page: 2, filter: "waiting" })))).toEqual(data);
+    expect(getProjectRollup).toHaveBeenCalledWith({ parentId: 42 }, 2, "waiting");
+    expect((await call(client, name, { projectId: 999 })).isError).toBe(true);
+    for (const args of [{}, { parentId: 2, projectId: 3 }]) {
+      expect((await call(client, name, args)).isError).toBe(true);
+    }
+    expect(getProjectRollup).toHaveBeenCalledTimes(3);
+  });
+
   it("discovers projects and carries a project through create, list and clear", async () => {
     const client = await connect("technician");
     const { tools } = await client.listTools();
