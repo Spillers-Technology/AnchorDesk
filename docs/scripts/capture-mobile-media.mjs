@@ -272,6 +272,11 @@ async function captureDevice(browser, device) {
     if (view("create-ticket-psa")) {
       // The New ticket button is icon-only below `sm`, so find it by its icon.
       await page.locator('button:has(svg[data-testid="AddIcon"])').first().click();
+      for (const [name, choice] of [["Category", "Access"], ["Subcategory", "Sign-in"], ["Item", "MFA"]]) {
+        await page.getByRole("combobox", { name, exact: true }).click();
+        await page.getByRole("option", { name: choice, exact: true }).click();
+      }
+      await shoot(page, device, "ticket-classification");
       await page.getByRole("combobox", { name: "Sync to external PSA" }).click();
       await page.getByRole("option", { name: /Jira · project HELP/ }).waitFor({ timeout: 20_000 });
       await shoot(page, device, "create-ticket-psa");

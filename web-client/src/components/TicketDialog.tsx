@@ -1,3 +1,4 @@
+import Qualification from "./Qualification";
 // ./components/TicketDialog.tsx
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
@@ -440,10 +441,12 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
       : 0;
 
   const [projectSaving, setProjectSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
   const persist = useCallback(async (data: Record<string, unknown>): Promise<boolean> => {
     if (ticket.localId == null) return false;
+    setSaveError("");
     setSaveState("saving");
     try {
       const updated = await api.updateTicket(ticket.localId, data);
@@ -456,6 +459,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
       return true;
     } catch (err) {
       console.error("Failed to save ticket edit:", err);
+      setSaveError(err instanceof Error ? err.message : "Could not save this change");
       setSaveState("error");
       return false;
     }
@@ -977,13 +981,21 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
                       );
                     })()}
                   </Box>
-                  {customFieldDefs.length > 0 && (
+                  {saveError && <Alert severity="error">{saveError}</Alert>}
+                  <Qualification defs={customFieldDefs} values={customValues}
+                    disabled={!canMutate || saveState === "saving" || ticket.localId == null}
+                    priority={priority} onPriority={handlePriority}
+                    onChange={async patch => {
+                      setCustomValues(current => ({ ...current, ...patch }));
+                      if (!await persist({ customFields: patch })) reloadFull();
+                    }} />
+                  {customFieldDefs.some(d => !d.managed) && (
                     <>
                       <Divider sx={{ my: 0.5 }} />
                       <Typography variant="caption" sx={{
                         color: "text.secondary"
                       }}>Custom fields</Typography>
-                      {customFieldDefs.map((def) => (
+                      {customFieldDefs.filter(d => !d.managed).map((def) => (
                         <CustomFieldControl
                           key={def.id}
                           def={def}

@@ -1,3 +1,4 @@
+import Qualification from "./Qualification";
 import {
   Dialog,
   DialogTitle,
@@ -178,12 +179,21 @@ const FilterDialog: React.FC<FilterDialogProps> = ({ open, onClose, value, apply
             renderInput={(params) => <TextField {...params} label="Team / queue" />}
           />
 
-          {customFieldDefs.length > 0 && (
+          <Qualification filter defs={customFieldDefs} values={customFields}
+            onChange={patch => setCustomFields(current => {
+              const next = { ...current };
+              for (const [key, value] of Object.entries(patch)) {
+                if (value === null) delete next[key];
+                else next[key] = value;
+              }
+              return next;
+            })} />
+          {customFieldDefs.some(d => !d.managed) && (
             <>
               <Divider flexItem>
                 <Typography variant="caption" sx={{ color: "text.secondary" }}>custom fields</Typography>
               </Divider>
-              {customFieldDefs.map((def) => (
+              {customFieldDefs.filter(d => !d.managed).map((def) => (
                 <CustomFieldFilter
                   key={def.id}
                   def={def}

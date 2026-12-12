@@ -277,7 +277,22 @@ export function removeTeamMember(teamId: number, userId: number) {
 
 export type CustomFieldType = "text" | "number" | "boolean" | "date" | "select";
 
+export type QualificationPolicy = {
+  paths: { category: string; subcategory: string; items: string[] }[];
+  types: string[];
+  resolutions: string[];
+  requireOnResolve: boolean;
+};
+export function saveQualification(policy: QualificationPolicy) {
+  return request<QualificationPolicy>("/custom-fields/qualification", { method: "PUT", body: JSON.stringify(policy) });
+}
+export function qualificationReport() {
+  return request<{ category: string | null; subcategory: string | null; resolution: string | null; total: number }[]>("/custom-fields/qualification/report");
+}
+
 export interface CustomFieldDef {
+  managed?: boolean;
+  qualification?: QualificationPolicy;
   id: number;
   key: string;
   label: string;

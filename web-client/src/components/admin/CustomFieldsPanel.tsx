@@ -1,3 +1,4 @@
+import QualificationPanel from "./QualificationPanel";
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -53,7 +54,8 @@ export default function CustomFieldsPanel() {
   if (fields.loading && !fields.data) return <PanelLoading />;
   if (fields.error) return <PanelError message={fields.error} onRetry={fields.reload} />;
 
-  const list = fields.data ?? [];
+  const policy = fields.data?.find(d => d.qualification)?.qualification;
+  const list = (fields.data ?? []).filter(d => !d.managed);
   const active = list.filter((f) => !f.archived).length;
 
   return (
@@ -64,6 +66,7 @@ export default function CustomFieldsPanel() {
       status={list.length > 0 ? <Chip size="small" label={`${active} active${list.length > active ? ` · ${list.length - active} archived` : ""}`} /> : undefined}
       actions={<Button variant="contained" startIcon={<AddOutlined />} onClick={() => setEditing(null)}>Add field</Button>}
     >
+      {policy && <QualificationPanel policy={policy} reload={fields.reload} />}
       <Paper variant="outlined" sx={{ overflowX: "auto" }}>
         <Table size="small">
           <TableHead><TableRow><TableCell>Field</TableCell><TableCell>Type</TableCell><TableCell>Required</TableCell><TableCell>Status</TableCell><TableCell align="right">Actions</TableCell></TableRow></TableHead>

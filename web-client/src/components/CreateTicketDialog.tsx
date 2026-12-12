@@ -1,3 +1,4 @@
+import Qualification from "./Qualification";
 import { useEffect, useState } from "react";
 import {
   Button,
@@ -268,12 +269,15 @@ export default function CreateTicketDialog({ open, projects = [], initialProject
               </FormHelperText>
             </FormControl>
           )}
-          {customFieldDefs.length > 0 && (
+          <Qualification defs={customFieldDefs} values={customFields} disabled={saving}
+            priority={form.priority} onPriority={p => setField("priority", p)}
+            onChange={patch => setCustomFields(current => ({ ...current, ...patch }))} />
+          {customFieldDefs.some(d => !d.managed) && (
             <>
               <Divider><Typography variant="caption" sx={{
                 color: "text.secondary"
               }}>custom fields</Typography></Divider>
-              {customFieldDefs.map((def) => (
+              {customFieldDefs.filter(d => !d.managed).map((def) => (
                 <CreateCustomFieldControl
                   key={def.id}
                   def={def}

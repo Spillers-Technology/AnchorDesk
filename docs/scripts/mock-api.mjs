@@ -762,7 +762,23 @@ const teams = [
   },
 ];
 
+const qualification = {
+  paths: [
+    { category: "Access", subcategory: "Sign-in", items: ["MFA", "Single sign-on"] },
+    { category: "Devices", subcategory: "Mobile", items: ["iOS", "Android"] },
+  ],
+  types: ["Incident", "Service request"], resolutions: ["Fixed", "Workaround"], requireOnResolve: false,
+};
 const customFields = [
+  ...[
+    ["ad_type", "Ticket type", qualification.types], ["ad_category", "Category", ["Access", "Devices"]],
+    ["ad_subcategory", "Subcategory", ["Sign-in", "Mobile"]], ["ad_item", "Item", ["MFA", "Single sign-on", "iOS", "Android"]],
+    ["ad_impact", "Impact", ["Low", "Medium", "High"]], ["ad_urgency", "Urgency", ["Low", "Medium", "High"]],
+    ["ad_resolution", "Resolution code", qualification.resolutions],
+  ].map(([key, label, options], i) => ({
+    id: -1 - i, managed: true, key, label, options, type: "select", required: false, archived: false,
+    qualification: key === "ad_category" ? qualification : undefined,
+  })),
   { id: 1, key: "impact", label: "Business impact", type: "select", options: ["Low", "Department", "Production"], required: true, sortOrder: 10, archived: false, createdAt: daysFromNow(-30, 9), updatedAt: daysFromNow(-5, 9) },
   { id: 2, key: "change_window", label: "Change window", type: "date", options: null, required: false, sortOrder: 20, archived: false, createdAt: daysFromNow(-30, 9), updatedAt: daysFromNow(-5, 9) },
   { id: 3, key: "customer_visible", label: "Customer visible", type: "boolean", options: null, required: false, sortOrder: 30, archived: false, createdAt: daysFromNow(-20, 9), updatedAt: daysFromNow(-5, 9) },
@@ -2099,6 +2115,9 @@ export async function handleApi(route) {
     return json(route, team ?? { error: "not found" }, team ? 200 : 404);
   }
 
+  if (method === "GET" && apiPath === "/custom-fields/qualification/report") {
+    return json(route, [{ category: "Access", subcategory: "Sign-in", resolution: "Fixed", total: 4 }]);
+  }
   if (method === "GET" && apiPath === "/custom-fields") {
     const includeArchived = url.searchParams.get("includeArchived") === "true";
     return json(route, customFields.filter((field) => includeArchived || !field.archived));
