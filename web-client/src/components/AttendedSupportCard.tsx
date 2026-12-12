@@ -41,7 +41,7 @@ export default function AttendedSupportCard({ ticketId, canRequest }: { ticketId
           {error && <Alert severity="error">{error}</Alert>}
           {handOffs.map((item) => (
             <Typography key={item.id} variant="body2" sx={{ overflowWrap: "anywhere" }}>
-              {item.actor} · {item.statusUnavailable ? "Status unavailable" : item.state.replaceAll("_", " ")}
+              {item.actor} · {item.statusUnavailable ? "Status unavailable" : item.state.replace(/_/g, " ")}
               {item.sessionId && <> · Session {item.sessionId}</>}
             </Typography>
           ))}
