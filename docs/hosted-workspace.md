@@ -17,3 +17,11 @@ The owner can authorize named staff, with one seat per active account and up to 
 Hosted staging uses browser sessions for staff. Integration settings and legacy RMM routes and jobs, ticket email, API tokens, MCP, and live WebSockets are disabled. Customer portal verification mail, if offered, needs a separately scoped and rate-limited relay. Use a platform-owned relay dedicated to the workspace. Customers have no SMTP settings access.
 
 An attended screen-view grant is local authorization data. End-to-end use requires a platform-controlled mapping between the AnchorDesk workspace and the Flyw8t organization, a verified link between the AnchorDesk account ID and Flyw8t's exact OIDC issuer and subject, enforcement on the Flyw8t side, and fresh participant consent. Public signup and cross-product support sessions remain pending.
+
+## Relay desired support grants
+
+Set `HOSTED_SUPPORT_GRANT_READ_TOKEN` to a dedicated per-workspace value of `adkgr_` followed by at least 32 URL-safe characters. The separate registry worker reads the internal backend Service over its restricted network. The web ingress does not proxy that route. Send the credential in an `Authorization: Bearer` header to `GET /internal/hosted/v1/support-grants?after=0&limit=100`.
+
+The response identifies `workspace_id` and returns ordered `items` with `issuer`, `subject`, `enabled` and `revision`. Follow `next_cursor` until `has_more` is false. Revisions and cursors are decimal strings that the worker must preserve exactly. Persist the cursor only after acknowledging the page in Flyw8t. An empty page returns the input cursor. The feed gives the latest desired state for each identity, with a greater revision for subsequent updates and a retained disabled row after staff deactivation, downgrade or deletion. Re-adding the same issuer and subject does not restore an earlier grant.
+
+The relay holds the Flyw8t write credential separately. Keep its workspace/identity mapping verified and reconcile grant revocation following backup or restore before allowing access. The producer and relay do not establish successful consent, viewing, or session closure without an end-to-end check.

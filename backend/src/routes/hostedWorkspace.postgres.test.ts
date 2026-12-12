@@ -8,6 +8,8 @@ import * as oidcService from '../services/auth/oidcService';
 import { generateSessionToken, hashSessionToken, SESSION_COOKIE } from '../services/auth/sessions';
 import { adminRoutes } from './admin';
 import { authRoutes } from './auth';
+import { HOSTED_SUPPORT_GRANT_FEED_PATH } from '../middleware/publicPaths';
+import { hostedSupportGrantFeedRoutes } from './hostedSupportGrantFeed';
 import { mailRoutes } from './mail';
 import { pingRoutes } from './ping';
 import { userRoutes } from './users';
@@ -22,6 +24,7 @@ const suite = process.env.ANCHORDESK_POSTGRES_INTEGRATION === '1' ? describe : d
 const WORKSPACE = '98568efa-2152-4b93-a7cb-b0e198dff36f';
 const OTHER_WORKSPACE = '189294a8-026b-4c91-8736-8836aaa24252';
 const PREFIX = 'hosted-workspace-test-';
+const RELAY_TOKEN = 'adkgr_' + 'A'.repeat(40);
 
 suite('isolated hosted workspace', () => {
   const original = { ...config };
@@ -50,6 +53,7 @@ suite('isolated hosted workspace', () => {
       hostedWorkspaceId: WORKSPACE,
       hostedOwnerIssuer: 'https://identity.example.test/issuer/',
       hostedOwnerSubject: 'VerifiedOwner',
+      hostedSupportGrantReadToken: RELAY_TOKEN,
       appBaseUrl: 'https://helpdesk.example.test',
       sessionSecret: 'isolated-test-session-secret-value',
       encryptionKey: 'a'.repeat(64),
@@ -91,10 +95,12 @@ suite('isolated hosted workspace', () => {
     await app.register(adminRoutes);
     await app.register(mailRoutes);
     await app.register(pingRoutes);
+    await app.register(hostedSupportGrantFeedRoutes);
   });
 
   afterAll(async () => {
     await app.close();
+    await prisma.hostedSupportGrant.deleteMany({ where: { issuer: config.hostedOwnerIssuer } });
     Object.assign(config, original);
     await prisma.hostedWorkspace.deleteMany({ where: { id: WORKSPACE } });
     await prisma.user.deleteMany({ where: { username: { startsWith: PREFIX } } });
@@ -254,6 +260,64 @@ suite('isolated hosted workspace', () => {
     expect((await update(id, { isActive: false })).statusCode).toBe(200);
     expect((await callback({ ...correct, subject: 'InvitedStaff' })).statusCode).toBe(403);
     expect(await prisma.session.count({ where: { userId: id } })).toBe(0);
+  }, 30_000);
+
+  it('exposes credential-scoped, ordered desired grants and retains revocations for every staff change', async () => {
+    const auth = { authorization: 'Bearer ' + RELAY_TOKEN };
+    const changed = (subject: string) => prisma.hostedSupportGrant.findUniqueOrThrow({
+      where: { issuer_subject: { issuer: config.hostedOwnerIssuer, subject } },
+    });
+    const view = (query = '') => app.inject({ url: HOSTED_SUPPORT_GRANT_FEED_PATH + query, headers: auth });
+    expect((await app.inject({ url: HOSTED_SUPPORT_GRANT_FEED_PATH, cookies: ownerCookie })).statusCode).toBe(401);
+    expect((await app.inject({ url: HOSTED_SUPPORT_GRANT_FEED_PATH, headers: { authorization: 'Bearer wrong' } })).statusCode).toBe(401);
+    expect((await view('?after=9223372036854775808')).statusCode).toBe(400);
+
+    expect((await update(ownerId, { attendedScreenView: true })).statusCode).toBe(200);
+    const ownerEnabled = await changed('VerifiedOwner');
+    expect(ownerEnabled.enabled).toBe(true);
+    expect((await update(ownerId, { attendedScreenView: false })).statusCode).toBe(200);
+    const ownerDisabled = await changed('VerifiedOwner');
+    expect(ownerDisabled.enabled).toBe(false);
+    expect(ownerDisabled.revision).toBeGreaterThan(ownerEnabled.revision);
+
+    const staff = await prisma.user.findUniqueOrThrow({ where: { username: PREFIX + 'guest' } });
+    expect((await update(staff.id, { isActive: true, attendedScreenView: true })).statusCode).toBe(200);
+    const granted = await changed('InvitedStaff');
+    expect(granted.enabled).toBe(true);
+    expect((await update(staff.id, { role: 'readonly' })).statusCode).toBe(200);
+    const downgraded = await changed('InvitedStaff');
+    expect(downgraded.enabled).toBe(false);
+    expect(downgraded.revision).toBeGreaterThan(granted.revision);
+
+    expect((await update(staff.id, { role: 'technician', attendedScreenView: true })).statusCode).toBe(200);
+    const reassigned = await changed('InvitedStaff');
+    expect(reassigned.enabled).toBe(true);
+    expect((await update(staff.id, { isActive: false })).statusCode).toBe(200);
+    const deactivated = await changed('InvitedStaff');
+    expect(deactivated.enabled).toBe(false);
+    expect(deactivated.revision).toBeGreaterThan(reassigned.revision);
+
+    expect((await update(staff.id, { isActive: true, attendedScreenView: true })).statusCode).toBe(200);
+    const active = await changed('InvitedStaff');
+    expect((await app.inject({ method: 'DELETE', url: '/users/' + staff.id, cookies: ownerCookie })).statusCode).toBe(204);
+    const deleted = await changed('InvitedStaff');
+    expect(deleted.enabled).toBe(false);
+    expect(deleted.revision).toBeGreaterThan(active.revision);
+
+    const first = (await view('?limit=1')).json();
+    expect(first.workspace_id).toBe(WORKSPACE);
+    expect(first.has_more).toBe(true);
+    expect(first.items[0]).toEqual({
+      issuer: config.hostedOwnerIssuer, subject: 'VerifiedOwner', enabled: false, revision: ownerDisabled.revision.toString(),
+    });
+    expect(first.next_cursor).toBe(ownerDisabled.revision.toString());
+    const next = await view('?limit=1&after=' + first.next_cursor);
+    expect(next.headers['cache-control']).toBe('no-store');
+    expect(next.json()).toMatchObject({
+      items: [{ subject: 'InvitedStaff', enabled: false, revision: deleted.revision.toString() }],
+      next_cursor: deleted.revision.toString(),
+      has_more: false,
+    });
   }, 30_000);
 
 });

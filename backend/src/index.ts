@@ -4,6 +4,7 @@ import formbody from '@fastify/formbody';
 import rateLimit from '@fastify/rate-limit';
 import multipart from '@fastify/multipart';
 import websocket from '@fastify/websocket';
+import { hostedSupportGrantFeedRoutes } from './routes/hostedSupportGrantFeed';
 import { ticketRoutes } from './routes/tickets';
 import { attachmentUploadRoutes } from './routes/attachmentUploads';
 import { pruneExpiredUploads } from './services/attachmentUploads';
@@ -120,6 +121,7 @@ async function start() {
   server.register(portalRoutes);
   // Local user management is available to the hosted workspace owner.
   server.register(userRoutes);
+  server.register(hostedSupportGrantFeedRoutes);
   // Interface preferences (read by all authed users; written by admins).
   server.register(uiSettingsRoutes);
   server.register(portalSettingsRoutes);
