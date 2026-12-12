@@ -34,7 +34,7 @@ footer{padding:1rem .15rem}footer a{font-size:.92rem}
 export function landingPage(registrationOpen: boolean, providers: readonly string[]): string {
   const enabled = ['google', 'microsoft'].filter(provider => providers.includes(provider));
   const labels = enabled.map(provider => provider === 'google' ? 'Google' : 'Microsoft');
-  const options = labels.length ? `<p>Available at sign-in: ${labels.join(' and ')}.</p>` : '';
+  const options = labels.length ? `<p>You can sign in with ${labels.join(' or ')}.</p>` : '';
   const intro = registrationOpen
     ? '<p>Start a free beta workspace for your helpdesk. Invite your team and choose who can request an attended screen share from a ticket.</p>'
     : '<p>New workspace registration is currently closed. Existing workspace owners can still sign in.</p>';
