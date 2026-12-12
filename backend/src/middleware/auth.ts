@@ -21,6 +21,7 @@ import { FastifyInstance, FastifyReply, FastifyRequest, preHandlerHookHandler } 
 import * as oidc from 'openid-client';
 import { UserRole } from '@prisma/client';
 import { config, hostedOidcEnabled } from '../config/config';
+import { hostedSupportConfig } from '../services/hostedSupport';
 import { HOSTED_STAFF_LIMIT } from '../repositories/hostedWorkspaceRepository';
 import { resolveScopedSession, SESSION_COOKIE } from '../services/auth/sessions';
 import { getAuthSettings } from '../services/auth/authConfig';
@@ -42,6 +43,7 @@ export interface AuthUser {
   role: UserRole;
   authProvider: string;
   hostedWorkspace?: true;
+  hostedSupport?: true;
   staffSeatLimit?: number;
   attendedScreenView?: boolean;
   themePref: string | null;
@@ -152,6 +154,7 @@ function toAuthUser(u: {
     authProvider: u.authProvider,
     ...(config.hostedWorkspaceId && {
       hostedWorkspace: true as const,
+      ...(hostedSupportConfig() && { hostedSupport: true as const }),
       staffSeatLimit: HOSTED_STAFF_LIMIT,
       attendedScreenView: userRepo.canHoldAttendedScreenView(u.role) && u.attendedScreenView === true,
     }),

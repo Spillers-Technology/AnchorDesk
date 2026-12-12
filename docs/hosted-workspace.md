@@ -15,3 +15,11 @@ The owner can authorize named staff, with one seat per active account and up to 
 Hosted staging uses browser sessions for staff. Integration settings and legacy RMM routes and jobs, ticket email, API tokens, MCP, and live WebSockets are disabled. Customer portal verification mail, if offered, needs a separately scoped and rate-limited relay. Use a platform-owned relay dedicated to the workspace. Customers have no SMTP settings access.
 
 An attended screen-view grant is local authorization data. End-to-end use requires a platform-controlled mapping between the AnchorDesk workspace and the Flyw8t organization, a verified link between the AnchorDesk account ID and Flyw8t's exact OIDC issuer and subject, enforcement on the Flyw8t side, and fresh participant consent. Public signup and cross-product support sessions remain pending.
+
+## Ticket handoff
+
+Once the platform has verified the workspace grant relay and provisioned the peer, set `FLYW8T_HOSTED_API_URL` to the private beta API origin and `FLYW8T_HOSTED_PUBLIC_URL` to the HTTPS browser origin. Supply only this workspace's `fw8ad_` handoff credential as `FLYW8T_HOSTED_HANDOFF_TOKEN`. An HTTP API origin is accepted only for an internal Kubernetes service name on a private, scoped network. Keep credentials out of the browser and ticket content.
+
+A technician or owner with an explicit screen-view grant can prepare a handoff from a ticket and continue in Flyw8t. The installed OIDC clients must use an issuer and subject that Flyw8t recognizes for that staff member. Flyw8t verifies the identity and current grant and handles participant consent. AnchorDesk records the requester, handoff ID, timestamps and resulting session ID and state. It sends a workspace-derived opaque ticket reference to Flyw8t. The browser resume address appears only when the staff member starts a handoff.
+
+Use two disposable workspaces to verify the complete login, final staff seat, handoff, consent, screen view, recording of session reference, grant revocation and session closure. Public enrollment remains gated on that evidence.

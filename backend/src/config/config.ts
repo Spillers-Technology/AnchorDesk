@@ -26,6 +26,11 @@ export const config = {
   hostedOwnerSubject: process.env.HOSTED_WORKSPACE_OWNER_SUBJECT || '',
   hostedOidcRequiredAcr: process.env.HOSTED_OIDC_REQUIRED_ACR || '',
   hostedOidcDiscoveryUrl: process.env.HOSTED_OIDC_DISCOVERY_URL || '',
+  hostedSupport: {
+    apiUrl: process.env.FLYW8T_HOSTED_API_URL || '',
+    publicUrl: process.env.FLYW8T_HOSTED_PUBLIC_URL || '',
+    token: process.env.FLYW8T_HOSTED_HANDOFF_TOKEN || '',
+  },
 
   // Database (required)
   databaseUrl: process.env.DATABASE_URL || '',

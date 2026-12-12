@@ -4,6 +4,8 @@ import formbody from '@fastify/formbody';
 import rateLimit from '@fastify/rate-limit';
 import multipart from '@fastify/multipart';
 import websocket from '@fastify/websocket';
+import { hostedSupportRoutes } from './routes/hostedSupport';
+import { hostedSupportConfig } from './services/hostedSupport';
 import { ticketRoutes } from './routes/tickets';
 import { attachmentUploadRoutes } from './routes/attachmentUploads';
 import { pruneExpiredUploads } from './services/attachmentUploads';
@@ -69,6 +71,7 @@ import { backfillLegacyExternalRefs } from './repositories/deviceRepository';
 import { recoverInterruptedRuns } from './repositories/syncRunRepository';
 
 async function start() {
+  hostedSupportConfig();
   const server = fastify({ logger: true });
 
   // Cookie parsing (session + signed OIDC transaction cookies) and urlencoded
@@ -132,6 +135,7 @@ async function start() {
 
   // Core local-DB routes (tickets, notes, history)
   server.register(ticketRoutes);
+  server.register(hostedSupportRoutes);
   // Ticket attachments (upload/download/delete; local-disk or S3 storage)
   server.register(attachmentRoutes);
   server.register(attachmentUploadRoutes, { portal: false });
