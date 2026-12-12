@@ -155,7 +155,20 @@ export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspac
       </>}
       actions={<Button variant="contained" startIcon={<PersonAddOutlined />} disabled={full} onClick={() => setCreating(true)}>Add user</Button>}
     >
-      {full && <Alert severity="info">All staff seats are in use. Deactivate an account to free a seat.</Alert>}
+      {seatLimit !== undefined && (
+        <Alert
+          severity="info"
+          action={
+            <Button color="inherit" size="small" href="mailto:help@spillerstech.us?subject=AnchorDesk%20workspace%20capacity">
+              Ask Joey for more seats
+            </Button>
+          }
+        >
+          {full
+            ? "All staff seats are in use. Deactivate an account to free a seat, or ask about a dedicated VPS."
+            : "For a larger team, ask about a dedicated VPS."}
+        </Alert>
+      )}
       <PanelSearch value={q} onChange={setQ} placeholder="Filter users…" />
       {isPhone ? (
         <Stack spacing={1.25}>
