@@ -7,8 +7,9 @@ module.exports = {
   testPathIgnorePatterns: ['/node_modules/', '<rootDir>/integration/'],
   // @swc/jest transpiles TS for tests (ts-jest caps at TypeScript <7).
   // Type checking is `npm run build`'s job, matching CI order.
+  // Fastify's injection helper loads cookie v2. It joins
   // sanitize-html's parser tree (htmlparser2 v12 + dom* v6+) and otplib 13's
-  // crypto/base32 plugins (@scure, @noble) ship ESM-only. Node 22 require(esm)
+  // crypto/base32 plugins (@scure, @noble) as ESM-only packages. Node 22 require(esm)
   // handles them at runtime, but Jest's registry can't, so those package trees
   // (and only those) are transpiled to CJS for tests as well.
   transform: {
@@ -21,6 +22,6 @@ module.exports = {
     ],
   },
   transformIgnorePatterns: [
-    '/node_modules/(?!(.*/)?(marked|htmlparser2|entities|domhandler|domutils|dom-serializer|domelementtype|@scure|@noble|@otplib|otplib)/)',
+    '/node_modules/(?!(.*/)?(cookie|marked|htmlparser2|entities|domhandler|domutils|dom-serializer|domelementtype|@scure|@noble|@otplib|otplib)/)',
   ],
 };
