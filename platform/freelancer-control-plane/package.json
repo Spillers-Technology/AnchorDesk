@@ -16,12 +16,15 @@
     "@fastify/formbody": "^8.0.2",
     "@fastify/rate-limit": "^11.1.0",
     "@prisma/client": "^6.19.3",
-    "fastify": "^5.10.0",
+    "fastify": "^5.12.9",
     "openid-client": "^6.8.4"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
     "prisma": "^6.19.3",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "effect": "^3.22.1"
   }
 }

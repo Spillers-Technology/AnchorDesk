@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.13.0 — 2026-12-15 — Project dashboards
+
+- Open Operations → Projects to see ticket progress, checklist completion and the next unfinished step. View a parent ticket's immediate children across projects.
+- Filter waiting, overdue and unplanned work without changing the overall totals. Read-only rollups are available through REST and MCP.
+- The development server binds to loopback and uses a patched Vite release. Updated the web, API and hosted control plane dependencies.
+- Upgrades from 2.12.0 also include the hosted workspace migrations documented under 2.12.1 below. Hosted onboarding remains private.
+
 ## 2.12.1 — Hosted workspace access
 
 - Introduce isolated hosted workspaces with an owner, 20 individually signed-in staff seats and explicit attended screen-view grants.
