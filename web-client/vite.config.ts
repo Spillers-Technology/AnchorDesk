@@ -63,7 +63,7 @@ export default defineConfig({
     },
   },
   server: {
-    host: true,   // bind 0.0.0.0 — required for Docker / k8s
+    host: '127.0.0.1',
     port: 5173,
     proxy: {
       '/api': {
