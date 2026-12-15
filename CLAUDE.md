@@ -503,7 +503,8 @@ cd backend && npm start
 cd web-client && npm run dev
 ```
 
-Frontend runs at http://localhost:5173 — all `/api/*` requests proxy to backend:8060.
+Frontend binds to 127.0.0.1 on port 5173. Open http://localhost:5173 for the default OAuth origin.
+All `/api/*` requests proxy to backend:8060. Keep the dev server on loopback.
 
 ### 5. Full Docker stack (production-like)
 

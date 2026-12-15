@@ -162,7 +162,11 @@ cd backend && npm start                       # :8060
 cd web-client && npm ci && npm run dev        # :5173
 ```
 
-Open **http://localhost:5173** — `/api/*`, `/probe/*`, and `/mcp/*` are proxied to the backend. If you run the Vite dev server inside a container, set `BACKEND_ORIGIN=http://backend:8060`.
+Open **http://localhost:5173**. The dev server listens on IPv4 loopback and proxies `/api/*`, `/probe/*`, and `/mcp/*` to the backend.
+For isolated container development, set `BACKEND_ORIGIN=http://backend:8060`, run
+`npm run dev -- --host 0.0.0.0` inside the container and publish only
+`127.0.0.1:5173:5173` on the host. Keep untrusted containers off that network.
+See the [Vite security review](docs/security/CVE-2026-140097.md) before restarting an existing development environment.
 
 For the complete Compose stack, run `docker compose up --build`. Tagged release images are published as:
 
