@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.14.0 — 2026-12-15 — Staff and admin workflows over MCP
+
+- Add discoverable, role-aware tools for all 21 admin sections and staff workflows including attachments, personal views, ticket sync, CRM and inventory.
+- Use the authenticated staff routes for ticket changes, note visibility and threaded mail. Notes default to internal. Public notes require explicit publication.
+- Update OAuth consent, verify sender identities and separate single-job sync from running all jobs.
+- Guard coverage with a route inventory, admin navigation checks and authenticated end-to-end PostgreSQL tests. No new migrations.
+
 ## 2.13.0 — 2026-12-15 — Project dashboards
 
 - Open Operations → Projects to see ticket progress, checklist completion and the next unfinished step. View a parent ticket's immediate children across projects.

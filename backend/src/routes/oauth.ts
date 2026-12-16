@@ -164,7 +164,7 @@ function pageShell(title: string, inner: string): string {
     background: #f4f6f8; color: #1a2027; padding: 24px;
   }
   .card {
-    width: 100%; max-width: 420px; background: #fff; border-radius: 12px;
+    width: 100%; max-width: 420px; overflow-wrap: anywhere; background: #fff; border-radius: 12px;
     box-shadow: 0 8px 32px rgba(0,0,0,.12); padding: 32px; text-align: center;
   }
   .brand { font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #1976d2; margin-bottom: 20px; }
@@ -183,6 +183,11 @@ function pageShell(title: string, inner: string): string {
   .deny { background: transparent; color: #55636e; border-color: #cfd8dc; }
   .deny:hover { background: #f0f4f8; }
   form { display: contents; }
+  @media (max-width: 400px) {
+    body { padding: 12px; }
+    .card { padding: 20px; }
+    button { min-height: 44px; }
+  }
   @media (prefers-color-scheme: dark) {
     body { background: #0f1418; color: #e3e8ec; }
     .card { background: #1a2027; box-shadow: 0 8px 32px rgba(0,0,0,.5); }
@@ -213,7 +218,9 @@ function renderConsent(req: ValidatedAuthorizeRequest, who: string, csrf: string
       Signed in as <strong>${esc(who)}</strong><br>
       <span class="scope">MCP tools</span>
     </div>
-    <p>Approving lets it read and create tickets, notes, time entries, and send ticket email as you. You can revoke access anytime from <strong>Account → API tokens</strong>.</p>
+    <p>Approving gives this app your staff permissions, including access to customer records. Depending on your role it can change or delete data, send mail and run device scripts.</p>
+    <p><strong>Administrators</strong> also grant access to user accounts, authentication, integrations and other admin settings.</p>
+    <p>Revoke access anytime from <strong>Account → API tokens</strong>.</p>
     <form method="post" action="/oauth/authorize">
       ${hidden('response_type', 'code')}
       ${hidden('client_id', req.client.clientId)}

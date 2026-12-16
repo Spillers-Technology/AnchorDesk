@@ -3,6 +3,7 @@ import { mailTransport } from '../services/mail/SmtpMailTransport';
 import { config } from '../config/config';
 import { getSmtp } from '../services/settingsService';
 import * as ticketMail from '../services/mail/ticketMail';
+import * as identities from '../repositories/mailIdentityRepository';
 import * as userRepo from '../repositories/userRepository';
 
 interface IdParam { id: string }
@@ -43,6 +44,10 @@ export async function mailRoutes(server: FastifyInstance) {
     }
 
     try {
+      if (body.fromIdentityId !== undefined &&
+          !(await identities.listForUser(req.user.id)).some(identity => identity.id === body.fromIdentityId)) {
+        return reply.status(403).send({ error: 'Sender identity unavailable' });
+      }
       const author = req.user?.displayName ?? req.actorSub;
       // Pull the sender's saved signature only when they asked to include it.
       const signatureHtml = body.includeSignature

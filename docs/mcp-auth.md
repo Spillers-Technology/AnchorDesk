@@ -25,11 +25,29 @@ client and MCP server.
 | Views | `list_saved_views` returns the current user's personal views plus admin-published shared filter sets; pass a view's filters to `list_tickets` |
 | Checklists | Full item and template coverage is listed below; `get_ticket` also embeds the ordered working checklist |
 
-Administration of teams, field definitions, automation rules, and shared views
-remains in the authenticated REST/web admin surfaces. MCP consumes those
-definitions but does not bypass their ownership or admin boundaries. Checklist
-templates are the exception: their full admin CRUD is available through
-explicitly admin-gated MCP tools.
+### Staff and admin workflows in 2.14.0
+
+An admin connection discovers 220 tools. New route-backed operations use the signed-in user's role and repeat authentication on the selected Fastify route. Every route and HTTP method is fixed in the server catalog. A role change requires reconnecting. The existing service-backed tools keep their own role checks and the transport limits readonly calls to the read allowlist.
+
+| Area | Starting points |
+|---|---|
+| Dashboard and audit | `get_admin_overview`, `list_audit_events`, `export_time_by_company` |
+| People and security | `list_assignees`, `list_users`, `update_user`, `get_auth_settings`, `update_auth_settings` |
+| Work organization | `create_team`, `add_team_member`, `list_contracts`, `create_project`, `get_project_rollup`, `list_sla_policies` |
+| Configuration | `create_label`, `create_custom_field`, `archive_custom_field`, `preview_automation`, `update_ui_settings` |
+| Company and contacts | `list_companies`, `get_company`, `create_contact`, `update_contact`, `get_company_time` |
+| Tickets and account | `update_note`, `export_ticket`, `list_my_time_entries`, `list_notifications`, `update_kanban_columns`, `create_saved_view` |
+| Mail and portal | `list_mailboxes`, `poll_mailbox`, `list_mail_identities`, `list_mail_templates`, `update_portal_settings`, `update_feedback_settings` |
+| Integrations and sync | `get_integrations`, `list_connections`, `preview_sync`, `list_sync_runs`, `resolve_ticket_conflict`, `list_sync_bypass_requests` |
+| Infrastructure | `list_probes`, `get_netviz_sync_status`, `list_devices`, `link_ticket_device`, `list_scripts`, `get_script_job` |
+
+For a new project, read the contract and staff lists, then supply the selected contract ID and complete member ID list. Project and contract updates replace the full settings. Use the existing contract SLA shape with both response and resolution targets. Standalone policies remain separate.
+
+For attachments, call `get_attachment_upload_policy`, then `start_attachment_upload`. Send each part as padded base64 with `upload_attachment_part` starting at 1. Finish with `complete_attachment_upload`. Follow `nextOffset` until null on downloads and printable exports. A client or reverse proxy with a smaller body limit may prevent large uploads.
+
+**Review permissions before upgrading.** Existing OAuth connections and personal tokens inherit their owner's access. Admin identities can change accounts, authentication and external integrations. Limit membership, protect secret inputs and revoke unused tokens. Sign-in, setup, consent, MFA, personal password change and token minting require the interactive account flows. Customer sessions, hosted-only operations, probe ingestion and the private support relay keep separate identities.
+
+**Visibility change.** `add_note` now defaults to internal. Send `visibility: "public"` explicitly for customer-visible notes that can sync externally. Outbound mail checks the selected sender against the authenticated user. New MCP automations and sync jobs start disabled unless explicitly enabled. Use `run_sync` for one named job and `run_all_sync_jobs` for every enabled job.
 
 ### Checklist tool matrix
 
@@ -132,24 +150,7 @@ SSO, but MCP OAuth is handled by AnchorDesk itself.
 
 ### Refresh actions after an AnchorDesk upgrade
 
-ChatGPT does not automatically adopt later changes to an approved MCP app.
-OpenAI describes the approved tools and inputs as a **frozen snapshot**. After
-an AnchorDesk release adds or changes tools:
-
-- **Enterprise/Edu:** an admin or owner opens **Workspace Settings → Apps →
-  AnchorDesk → Action control**, selects **Refresh**, reviews the action diff,
-  enables the desired new actions, and publishes the update. New actions are
-  disabled by default.
-- **Business:** published apps currently cannot be updated in place. Recreate
-  and republish the AnchorDesk app to scan the current tools and metadata.
-- Open a new chat, select AnchorDesk from the tools menu, and test a read plus
-  a write action after the workspace update.
-
-The UI and availability are still in beta; use OpenAI's current
-[Developer mode and MCP apps in ChatGPT](https://help.openai.com/en/articles/12584461-developer-mode-and-full-mcp-connectors-in-chatgpt-beta)
-article as the source of truth. A normal PAT/header MCP client does not use the
-ChatGPT workspace snapshot: reconnect that client after upgrading so it issues
-a fresh `tools/list` request.
+Reconnect general MCP clients and request `tools/list` again. In ChatGPT, an authorized app manager can refresh the connected server, review changed actions and adjust workspace permissions. Test in a new chat with an account that has the intended role. See [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
 
 ## Deployment Checks
 

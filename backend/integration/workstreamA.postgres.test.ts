@@ -27,6 +27,9 @@ describe('Workstream A against real PostgreSQL', () => {
     // source identities, and installs the append-only guards before fixtures
     // are written.
     await ensureReportingSpineInvariants();
+    // Other suites in this isolated schema can also create audited tickets.
+    // Drain those rows before measuring exactly this fixture's three events.
+    await backfillTicketEvents();
   });
 
   afterAll(async () => {

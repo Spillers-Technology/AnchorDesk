@@ -3,6 +3,7 @@
  * tool that exists in source but is missing from tools/list, has the wrong
  * JSON schema, or is not callable by a real MCP client.
  */
+jest.mock("../services/twoWaySync", () => ({ pushNoteOut: jest.fn(async () => undefined), reconcileTicket: jest.fn(async () => undefined) }));
 jest.mock("../repositories/ticketRepository", () => ({
   listPaged: jest.fn(),
   getById: jest.fn(),
@@ -98,6 +99,9 @@ jest.mock("../services/auth/mcpOAuth", () => ({
   buildMcpProtectedResourceMetadata: jest.fn(() => ({})),
 }));
 
+import Fastify from "fastify";
+import { pushNoteOut, reconcileTicket } from "../services/twoWaySync";
+import { ticketRoutes } from "./tickets";
 import type { UserRole } from "@prisma/client";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -120,7 +124,7 @@ type ToolCallResult = {
   isError?: boolean;
 };
 
-type Harness = { client: Client; server: McpServer };
+type Harness = { client: Client; server: McpServer; app: import("fastify").FastifyInstance };
 const harnesses: Harness[] = [];
 const actor = "alice (mcp)";
 
@@ -162,13 +166,20 @@ const mockedPortalRegistrations = {
 };
 
 async function connect(role: UserRole = "admin") {
-  const server = buildMcpServer(actor, 7, role);
+  const app = Fastify();
+  app.addHook("onRequest", async req => {
+    req.actorSub = actor;
+    req.authChannel = "mcp";
+  });
+  await app.register(ticketRoutes);
+  const server = buildMcpServer(actor, 7, role, async (method, url, payload) =>
+    app.inject({ method, url, payload }));
   const client = new Client({ name: "anchordesk-mcp-test", version: "1.0.0" });
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   await client.connect(clientTransport);
-  harnesses.push({ client, server });
+  harnesses.push({ client, server, app });
   return client;
 }
 
@@ -207,9 +218,10 @@ beforeEach(() => {
 
 afterEach(async () => {
   const open = harnesses.splice(0);
-  for (const { client, server } of open) {
+  for (const { client, server, app } of open) {
     await client.close().catch(() => undefined);
     await server.close().catch(() => undefined);
+    await app.close();
   }
 });
 
@@ -763,5 +775,39 @@ describe("MCP knowledge-base parity", () => {
     expect(mockedKb.create).not.toHaveBeenCalled();
     expect(mockedKb.update).not.toHaveBeenCalled();
     expect(mockedKb.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("MCP ticket side effects", () => {
+  it("replays the company key from saved views", async () => {
+    mockedTickets.listPaged.mockResolvedValueOnce({ items: [], total: 0 });
+    const client = await connect("readonly");
+    expect((await call(client, "list_tickets", { company: "Studio" })).isError).toBeFalsy();
+    expect(tickets.listPaged).toHaveBeenCalledWith(expect.objectContaining({ companyName: "Studio" }));
+  });
+
+  it("keeps notes internal by default, sanitizes HTML and syncs only explicit publication", async () => {
+    const client = await connect("technician");
+    mockedNotes.create.mockImplementation(async (_, note) => ({ ...note, id: 92 }));
+    const args = { ticketId: 42, htmlContent: "<b>hello</b><script>bad()</script>" };
+    const internal = await call(client, "add_note", args);
+    expect(internal.isError).toBeFalsy();
+    expect(mockedNotes.create).toHaveBeenCalledWith(42, expect.objectContaining({
+      visibility: "internal", via: "mcp", queueForTicketSync: false,
+      htmlContent: expect.not.stringContaining("script"),
+    }), actor);
+    expect(pushNoteOut).not.toHaveBeenCalled();
+    const published = await call(client, "add_note", { ...args, visibility: "public" });
+    expect(published.isError).toBeFalsy();
+    expect(pushNoteOut).toHaveBeenCalledWith(42, 92);
+  });
+
+  it("uses staff IDs and triggers reconciliation on a linked assignment", async () => {
+    const client = await connect("technician");
+    (tickets.update as jest.Mock).mockResolvedValueOnce({ id: 42, externalId: "H-1", externalProvider: "jira" });
+    const edited = await call(client, "update_ticket", { id: 42, assigneeId: 3, companyId: 2, contactId: 4 });
+    expect(edited.isError).toBeFalsy();
+    expect(tickets.update).toHaveBeenCalledWith(42, { assigneeId: 3, companyId: 2, contactId: 4 }, actor);
+    expect(reconcileTicket).toHaveBeenCalledWith(42, { actor });
   });
 });

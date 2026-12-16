@@ -28,6 +28,7 @@ import { getAuthSettings } from '../services/auth/authConfig';
 import * as userRepo from '../repositories/userRepository';
 import * as apiTokens from '../services/auth/apiTokens';
 import { isPortalSessionAllowed, isPublic } from './publicPaths';
+import { mcpCaller } from '../services/auth/mcpRequest';
 import { mcpWwwAuthenticateHeader } from '../services/auth/mcpOAuth';
 import { authorizePortalKbRead } from './kbPortalAccess';
 import type { RequesterPrincipal } from '../types/principal';
@@ -224,6 +225,7 @@ export async function registerAuthHook(server: FastifyInstance) {
       request.principal = { kind: 'staff', user: DEV_ADMIN };
       request.actorSub = 'system';
       request.authChannel = 'web';
+      return enforceBaseline(request, reply);
     });
     return;
   }
@@ -308,6 +310,14 @@ export async function registerAuthHook(server: FastifyInstance) {
 
 // Baseline RBAC: readonly users may only read.
 function enforceBaseline(request: FastifyRequest, reply: FastifyReply) {
+  const caller = mcpCaller.getStore();
+  if (caller) {
+    if (caller.id !== request.user.id || caller.role !== request.user.role) {
+      return reply.status(403).send({ error: 'MCP identity changed. Reconnect.' });
+    }
+    request.actorSub = actorFor(request.user.username, 'mcp');
+    request.authChannel = 'mcp';
+  }
   const method = request.method.toUpperCase();
   const isWrite = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
   // MCP multiplexes read and mutation tools through one POST endpoint. Its

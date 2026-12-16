@@ -69,6 +69,32 @@ export async function attachmentRoutes(server: FastifyInstance) {
       req.log.error({ err }, 'Attachment fetch failed');
       return reply.status(404).send({ error: 'Attachment bytes not found' });
     }
+    // An MCP read returns one bounded page. Do not buffer a large object in
+    // Fastify's injection response, and leave normal HTTP streaming unchanged.
+    if (req.authChannel === 'mcp') {
+      const query = req.query as Record<string, string>;
+      const offset = Number(query.offset ?? 0);
+      const length = Number(query.length ?? 65536);
+      if (!Number.isSafeInteger(offset) || offset < 0 || offset > row.size ||
+          !Number.isInteger(length) || length < 1 || length > 262144) {
+        stream.destroy();
+        return reply.status(400).send({ error: 'Invalid attachment range' });
+      }
+      const end = Math.min(offset + length, row.size);
+      const chunks: Buffer[] = [];
+      let position = 0;
+      for await (const chunk of stream) {
+        const bytes = Buffer.from(chunk);
+        if (position + bytes.length > offset) {
+          chunks.push(bytes.subarray(Math.max(0, offset - position), end - position));
+        }
+        position += bytes.length;
+        if (position >= end) break;
+      }
+      if (position < end) return reply.status(502).send({ error: 'Incomplete attachment' });
+      return reply.send({ size: row.size, offset, nextOffset: end < row.size ? end : null,
+        base64: Buffer.concat(chunks).toString('base64') });
+    }
     reply.header('Content-Length', row.size);
     reply.header('Content-Type', row.contentType);
     reply.header('Content-Disposition', `attachment; filename="${encodeURIComponent(row.filename)}"`);
