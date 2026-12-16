@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.14.1 — 2026-12-15 — Staff welcome email
+
+- Staff managers can customize, preview and send an HTML welcome email with a plain-text alternative to an active user’s saved address.
+- Add the same action to self-hosted MCP. Check the address again before sending and audit the request without recording message content. No migration is required.
+
 ## 2.14.0 — 2026-12-15 — Staff and admin workflows over MCP
 
 - Add discoverable, role-aware tools for all 21 admin sections and staff workflows including attachments, personal views, ticket sync, CRM and inventory.

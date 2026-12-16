@@ -25,9 +25,13 @@ client and MCP server.
 | Views | `list_saved_views` returns the current user's personal views plus admin-published shared filter sets; pass a view's filters to `list_tickets` |
 | Checklists | Full item and template coverage is listed below; `get_ticket` also embeds the ordered working checklist |
 
-### Staff and admin workflows in 2.14.0
+### Staff welcome email in 2.14.1
 
-An admin connection discovers 220 tools. New route-backed operations use the signed-in user's role and repeat authentication on the selected Fastify route. Every route and HTTP method is fixed in the server catalog. A role change requires reconnecting. The existing service-backed tools keep their own role checks and the transport limits readonly calls to the read allowlist.
+As an administrator, call `send_welcome_email` with the active user’s `id`, their saved `expectedEmail`, a single-line `subject` (up to 160 characters), a plain-text `message` (up to 3,000 characters) and `mode: "preview"`. Review the HTML, sign-in link and SMTP configuration flag. After explicit approval, repeat the same inputs with `mode: "send"`. The server checks the address again. If delivery is uncertain, check the relay before retrying to avoid duplicates.
+
+### Staff and admin workflows
+
+An admin connection discovers 221 tools. New route-backed operations use the signed-in user's role and repeat authentication on the selected Fastify route. Every route and HTTP method is fixed in the server catalog. A role change requires reconnecting. The existing service-backed tools keep their own role checks and the transport limits readonly calls to the read allowlist.
 
 | Area | Starting points |
 |---|---|

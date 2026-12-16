@@ -12,6 +12,9 @@ import { HostedStaffLimitError, isOidcSubject } from '../repositories/hostedWork
 import { hasPrismaCode } from '../util/prismaErrors';
 import { requireRole } from '../middleware/auth';
 import * as userRepo from '../repositories/userRepository';
+import * as audit from '../repositories/auditRepository';
+import { mailTransport } from '../services/mail/SmtpMailTransport';
+import { welcomeEmail, welcomeInput } from '../services/mail/welcomeEmail';
 import { hashPassword } from '../services/auth/password';
 import {
   getAuthSettings,
@@ -137,6 +140,40 @@ export async function userRoutes(server: FastifyInstance) {
       if (hosted && hasPrismaCode(err, 'P2025')) return reply.status(404).send({ error: 'user not found' });
       throw err;
     }
+  });
+
+  server.post<{ Params: IdParam }>('/users/:id/welcome-email', {
+    ...staffManager,
+    config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+  }, async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const id = Number(req.params.id);
+    const parsed = welcomeInput.safeParse(req.body);
+    if (!/^[1-9]\d*$/.test(req.params.id) || id > 2147483647 || !parsed.success) {
+      return reply.code(400).send({ error: 'Check the saved email address, subject and message.' });
+    }
+    const target = await userRepo.findById(id);
+    if (!target) return reply.code(404).send({ error: 'User not found.' });
+    if (!target.isActive || !target.email || target.email.trim() !== parsed.data.expectedEmail) {
+      return reply.code(409).send({ error: 'Account or email changed. Refresh the user list before sending.' });
+    }
+    const mail = welcomeEmail(target, parsed.data, config.appBaseUrl);
+    if (!mail) return reply.code(503).send({ error: 'Set APP_BASE_URL to the AnchorDesk sign-in URL.' });
+    const configured = await mailTransport.isConfigured();
+    if (parsed.data.mode === 'preview') return { html: mail.html, configured };
+    if (!configured) return reply.code(503).send({ error: 'Configure outgoing SMTP before sending.' });
+
+    // Audit the request before the irreversible handoff. Never store the message or credentials here.
+    await audit.record({
+      entityType: 'user', entityId: id, action: 'update', changedBy: req.actorSub,
+      newValue: { welcomeEmail: 'requested' },
+    });
+    try {
+      await mailTransport.send({ ...mail, to: target.email.trim() });
+    } catch {
+      return reply.code(502).send({ error: 'Could not confirm delivery. Check the mail relay before retrying.' });
+    }
+    return { ok: true };
   });
 
   // Admin password reset for a local account.

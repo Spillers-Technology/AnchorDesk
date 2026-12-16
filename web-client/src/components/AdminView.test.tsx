@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   listSlaPolicies: vi.fn(),
   listMailboxes: vi.fn(),
   listUsers: vi.fn(),
+  welcomeEmail: vi.fn(),
   deleteUser: vi.fn(),
   setUserPassword: vi.fn(),
   updateUser: vi.fn(),
@@ -101,6 +102,41 @@ describe("AdminView", () => {
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(api.deleteUser).toHaveBeenCalledWith(2));
+  });
+
+  it("previews the custom welcome, preserves edits and sends only after confirmation", async () => {
+    api.welcomeEmail.mockResolvedValueOnce({ html: "<p>Hi Jess</p>", configured: true })
+      .mockResolvedValueOnce({ html: "<p>Hi Jess</p>", configured: true })
+      .mockResolvedValueOnce({ ok: true });
+    renderAdmin("users");
+    await screen.findByText("Jess Tran");
+    expect((screen.getByRole("button", { name: "Send welcome email to Root Admin" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Send welcome email to Jess Tran" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const draft = { expectedEmail: "jess@example.com", subject: "First day", message: "Meet us at ten." };
+    fireEvent.change(dialog.getByLabelText("Subject"), { target: { value: draft.subject } });
+    fireEvent.change(dialog.getByLabelText("Personal message"), { target: { value: draft.message } });
+    expect(api.welcomeEmail).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole("button", { name: "Preview" }));
+    const frame = await dialog.findByTitle("Welcome email preview");
+    expect(frame.getAttribute("sandbox")).toBe("");
+    expect(frame.getAttribute("srcdoc")).toContain("Hi Jess");
+    expect(api.welcomeEmail).toHaveBeenCalledWith(2, { ...draft, mode: "preview" });
+    fireEvent.click(dialog.getByRole("button", { name: "Edit" }));
+    expect((dialog.getByLabelText("Personal message") as HTMLTextAreaElement).value).toBe(draft.message);
+    fireEvent.click(dialog.getByRole("button", { name: "Preview" }));
+    fireEvent.click(await dialog.findByRole("button", { name: "Send email" }));
+    await waitFor(() => expect(api.welcomeEmail).toHaveBeenLastCalledWith(2, { ...draft, mode: "send" }));
+    expect(await screen.findByText("Welcome email sent to jess@example.com")).toBeTruthy();
+  });
+
+  it("keeps send disabled when the mail relay is missing", async () => {
+    api.welcomeEmail.mockResolvedValueOnce({ html: "<p>Hello</p>", configured: false });
+    renderAdmin("users");
+    fireEvent.click(await screen.findByRole("button", { name: "Send welcome email to Jess Tran" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Preview" }));
+    expect((await screen.findByRole("button", { name: "Send email" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Configure outgoing SMTP before sending.")).toBeTruthy();
   });
 
   it("resets a password through a confirmed dialog instead of a browser prompt", async () => {

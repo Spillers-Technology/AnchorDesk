@@ -86,7 +86,7 @@ it('covers every mounted self-hosted staff route with a discoverable tool', asyn
     const names = new Set(tools.map(t => t.name));
     for (const name of Object.values(serviceTools)) expect(names.has(name)).toBe(true);
     const menus: Record<string, string[]> = {
-      overview: ['get_admin_overview'], users: ['list_users','update_user'], auth: ['get_auth_settings','update_auth_settings'],
+      overview: ['get_admin_overview'], users: ['list_users','update_user','send_welcome_email'], auth: ['get_auth_settings','update_auth_settings'],
       teams: ['add_team_member'], projects: ['create_project','update_contract'], sla: ['create_sla_policy'],
       labels: ['create_label'], 'custom-fields': ['create_custom_field'], checklists: ['create_checklist_template'],
       'knowledge-base': ['create_kb_article'], automations: ['preview_automation','create_automation'],
@@ -146,6 +146,9 @@ it('separates path, query, body and binary and rejects unsupported inputs', asyn
     await call('upload_attachment_part', { ticketId: 5, uploadId, part: 1, base64: 'aGk=' });
     expect(invoke).toHaveBeenLastCalledWith('PUT', '/tickets/5/uploads/' + uploadId + '/1', Buffer.from('hi'), 'application/octet-stream');
     invoke.mockClear();
+    const welcome = { expectedEmail: 'jess@example.org', subject: 'Welcome', message: 'First steps' };
+    expect((await call('send_welcome_email', { id: 5, ...welcome })).isError).toBe(true);
+    expect((await call('send_welcome_email', { id: 5, ...welcome, mode: 'send', to: 'other@example.org' })).isError).toBe(true);
     expect((await call('delete_user', { id: -1 })).isError).toBe(true);
     expect((await call('update_project', { id: 4, name: 'OPS' })).isError).toBe(true);
     expect((await call('list_users', { url: '/auth/tokens' })).isError).toBe(true);
@@ -155,5 +158,7 @@ it('separates path, query, body and binary and rejects unsupported inputs', asyn
     const failed = await call('get_integrations', {});
     expect(failed.isError).toBe(true);
     expect(JSON.stringify(failed)).not.toContain('private debug details');
+    await call('send_welcome_email', { id: 5, ...welcome, mode: 'preview' });
+    expect(invoke).toHaveBeenLastCalledWith('POST', '/users/5/welcome-email', { ...welcome, mode: 'preview' }, undefined);
   } finally { await close(); }
 });

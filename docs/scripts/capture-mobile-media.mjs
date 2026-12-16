@@ -534,7 +534,7 @@ async function captureDevice(browser, device) {
       }
     }
 
-    const adminViews = ["admin", "admin-sections", "admin-users", "admin-auth", "admin-teams", "admin-projects", "admin-sla", "admin-labels", "admin-custom-fields", "admin-checklists", "checklist-template-editor", "admin-automations", "admin-mailboxes", "admin-mail", "admin-integrations", "admin-ticket-sync", "ticket-sync-connection-editor", "ticket-sync-job-editor", "ticket-sync-run-history", "ticket-sync-run-detail", "admin-probes", "admin-devices", "device-assets", "admin-audit", "admin-portal-registrations"];
+    const adminViews = ["admin", "admin-sections", "admin-users", "welcome-email", "admin-auth", "admin-teams", "admin-projects", "admin-sla", "admin-labels", "admin-custom-fields", "admin-checklists", "checklist-template-editor", "admin-automations", "admin-mailboxes", "admin-mail", "admin-integrations", "admin-ticket-sync", "ticket-sync-connection-editor", "ticket-sync-job-editor", "ticket-sync-run-history", "ticket-sync-run-detail", "admin-probes", "admin-devices", "device-assets", "admin-audit", "admin-portal-registrations"];
     if (adminViews.some(view)) {
       await openDrawer(page, "Admin console");
       await page.getByText("Open tickets", { exact: false }).waitFor({ timeout: 20_000 });
@@ -572,6 +572,16 @@ async function captureDevice(browser, device) {
         await page.getByText(marker, { exact: true }).first().waitFor({ timeout: 20_000 });
         await page.evaluate(() => window.scrollTo(0, 0));
         await shoot(page, device, name);
+      }
+
+      if (view("welcome-email")) {
+        await openAdminSection(page, "Users & Roles");
+        await page.getByRole("button", { name: "Send welcome email to Priya Shah" }).click();
+        const composer = page.getByRole("dialog", { name: "Send welcome email" });
+        await composer.getByLabel("Personal message").waitFor({ timeout: 20_000 });
+        await shoot(page, device, "welcome-email");
+        await composer.getByRole("button", { name: "Cancel", exact: true }).click();
+        await composer.waitFor({ state: "hidden" });
       }
 
       if (view("admin-teams")) {

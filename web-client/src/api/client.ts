@@ -221,6 +221,17 @@ export function listUsers() {
   return request<ManagedUser[]>("/users");
 }
 
+export function welcomeEmail(id: number, data: {
+  mode: "preview" | "send";
+  expectedEmail: string;
+  subject: string;
+  message: string;
+}) {
+  return request<{ html: string; configured: boolean } | { ok: true }>(`/users/${id}/welcome-email`, {
+    method: "POST", body: JSON.stringify(data),
+  });
+}
+
 export interface Assignee {
   id: number;
   username: string;

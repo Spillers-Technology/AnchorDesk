@@ -19,7 +19,7 @@ it('drives a project from admin setup through ticket, private note and saved vie
   const client = new Client({ name: 'mcp-postgres', version: '1' });
   try {
     await ensureRuntimeDependencies();
-    const user = await prisma.user.create({ data: { username: 'mcp-admin-fixture', role: 'admin' } });
+    const user = await prisma.user.create({ data: { username: 'mcp-admin-fixture', email: 'admin@example.test', role: 'admin' } });
     const { secret } = await tokens.create(user.id, 'integration', 'fixture');
     await app.register(rateLimit, { global: false });
     await app.register(websocket);
@@ -41,6 +41,10 @@ it('drives a project from admin setup through ticket, private note and saved vie
       if (result.isError) throw new Error(name + ' failed: ' + content[0].text);
       return JSON.parse(content[0].text);
     }
+    const preview = await call('send_welcome_email', {
+      id: user.id, mode: 'preview', expectedEmail: user.email, subject: 'Welcome', message: 'See you at nine.',
+    });
+    expect(preview.html).toContain('See you at nine.');
     const mailbox = await call('create_mailbox', {
       name: 'MCP inbox', host: 'imap.example.test', username: 'test', password: 'fixture-secret', enabled: false,
     });
