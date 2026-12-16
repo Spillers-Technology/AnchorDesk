@@ -4,6 +4,10 @@ Developer reference for working with this codebase. Keep this document updated a
 
 ---
 
+## MCP parity in 2.14.0
+
+Self-hosted staff operations use individual tools with strict schemas. Add new actions to `routes/mcpOperations.ts`, `mcpAdmin.ts` or `mcpSync.ts`. Keep paths fixed and preserve the normal Fastify auth hook and route guards. The current MCP message supplies the credentials. Never take identity or headers from tool arguments. Maintain the mounted-route and admin navigation checks in `mcpParity.test.ts` and add call coverage. Test `integration/mcp.postgres.test.ts` with the disposable PostgreSQL runner. Notes default to internal. See [MCP permissions and upgrade steps](docs/mcp-auth.md).
+
 ## What this is
 
 anchordesk is a **local-first ticketing system** built on Material UI design principles. The local PostgreSQL database is the source of truth; external systems (ConnectWise, IMAP, RMM tools) are sync adapters — not the core.

@@ -8,7 +8,7 @@ import { z } from 'zod';
 import * as tickets from '../repositories/ticketRepository';
 import { getProjectRollup } from '../repositories/projectRollup';
 import { rollupFilter, rollupId } from './projectRollupInputs';
-import { listProjects, ProjectValidationError } from '../repositories/projectRepository';
+import { listProjects } from '../repositories/projectRepository';
 import * as ticketFeedback from '../repositories/ticketFeedbackRepository';
 import * as notes from '../repositories/noteRepository';
 import * as audit from '../repositories/auditRepository';
@@ -19,12 +19,12 @@ import * as savedViews from '../repositories/savedViewRepository';
 import * as checklist from '../repositories/checklistRepository';
 import * as checklistTemplates from '../repositories/checklistTemplateRepository';
 import { CustomFieldValidationError, coerceCustomFieldFilters } from '../services/customFields';
-import { PRIORITY_LIST_TEXT, STATUS_LIST_TEXT, normalizePriority, normalizeStatus } from '../services/ticketVocab';
+import { STATUS_LIST_TEXT } from '../services/ticketVocab';
 import { hasPrismaCode } from '../util/prismaErrors';
-import * as ticketMail from '../services/mail/ticketMail';
+import { registerOperations, readable } from './mcpDispatch';
 import * as mergeService from '../services/merge/mergeService';
 import { MergeLedgerFormatError } from '../services/merge/mergeLedger';
-import { mailTransport } from '../services/mail/SmtpMailTransport';
+import { mcpInvoker, withMcpMessage, type Invoke } from '../services/auth/mcpRequest';
 import { actorFor } from '../middleware/auth';
 import { buildMcpProtectedResourceMetadata } from '../services/auth/mcpOAuth';
 import { registerKbTools } from './mcpKb';
@@ -41,6 +41,7 @@ const MAX_DUE_OFFSET_MINUTES = 60 * 24 * 365;
  * been parsed. Keep this list conservative: an omitted read fails closed.
  */
 export const READ_ONLY_MCP_TOOLS = new Set([
+  ...readable,
   'list_tickets',
   'get_ticket',
   'preview_ticket_merge',
@@ -137,8 +138,9 @@ const checklistTemplateItems = z.array(z.object({
  * with the `mcp` channel — so MCP actions are attributed to the real person who
  * issued the personal access token, not a shared placeholder.
  */
-export function buildMcpServer(actor: string, userId: number, role: UserRole): McpServer {
+export function buildMcpServer(actor: string, userId: number, role: UserRole, invoke: Invoke): McpServer {
   const server = new McpServer({ name: 'anchordesk', version: MCP_SERVER_VERSION });
+  registerOperations(server, role, invoke);
   registerKbTools(server, actor, role);
   registerReportTools(server, userId, role);
   registerPortalTools(server, actor, role);
@@ -150,6 +152,7 @@ export function buildMcpServer(actor: string, userId: number, role: UserRole): M
       status: z.string().optional().describe(`Filter by exact status. Local statuses: ${STATUS_LIST_TEXT}. Synced external tickets may carry provider-specific statuses.`),
       assignee: z.string().optional().describe('Filter by assignee name'),
       companyName: z.string().optional().describe('Filter by company name'),
+      company: z.string().optional().describe('Saved view alias for companyName'),
       q: z.string().optional().describe('Free-text search across title, summary, company, ticket number'),
       regex: z.string().max(500).optional().describe('Case-insensitive POSIX regular expression across ticket text'),
       labelId: z.number().int().optional().describe('Filter to tickets carrying this label id (see list_labels)'),
@@ -170,7 +173,11 @@ export function buildMcpServer(actor: string, userId: number, role: UserRole): M
       page: z.number().int().min(1).optional().default(1),
       pageSize: z.number().int().min(1).max(100).optional().default(20),
     },
-    async ({ customFields: cfFilters, ...args }) => {
+    async ({ customFields: cfFilters, company, ...args }) => {
+      if (company && args.companyName && company !== args.companyName) {
+        return textResult('Use either company or companyName for the same company.', true);
+      }
+      args.companyName ??= company;
       let customFieldEquals;
       if (cfFilters && Object.keys(cfFilters).length) {
         const defs = await customFields.list({ includeArchived: true });
@@ -201,113 +208,6 @@ export function buildMcpServer(actor: string, userId: number, role: UserRole): M
         ticketFeedback.listForTicket(id),
       ]);
       return { content: [{ type: 'text', text: JSON.stringify({ ticket, notes: ticketNotes, checklist: checklistItems, feedback }, null, 2) }] };
-    },
-  );
-
-  server.tool(
-    'create_ticket',
-    'Create a new ticket in the local database.',
-    {
-      title: z.string().describe('Short title for the ticket'),
-      summary: z.string().optional().describe('One-line summary'),
-      description: z.string().optional().describe('Full description'),
-      status: z.string().optional().default('New').describe(`One of: ${STATUS_LIST_TEXT} (case-insensitive)`),
-      priority: z.string().optional().default('Medium').describe(`One of: ${PRIORITY_LIST_TEXT} (case-insensitive)`),
-      companyName: z.string().optional(),
-      assignee: z.string().optional(),
-      teamId: z.number().int().optional().describe('Route the ticket to a team/queue (see list_teams)'),
-      projectId: z.number().int().positive().optional().describe('Assign the ticket to a project and inherit its contract (see list_projects)'),
-      customFields: z.record(z.string(), z.unknown()).optional().describe('Custom field values keyed by field key (see list_custom_fields)'),
-      dueAt: z.string().datetime({ offset: true }).optional().describe('Manual deadline (ISO 8601) — overrides the SLA resolution target while set'),
-    },
-    async (args) => {
-      const changedBy = actor;
-      const status = normalizeStatus(args.status);
-      if (!status) return { content: [{ type: 'text', text: `Unknown status "${args.status}" — use one of: ${STATUS_LIST_TEXT}` }], isError: true };
-      const priority = normalizePriority(args.priority);
-      if (!priority) return { content: [{ type: 'text', text: `Unknown priority "${args.priority}" — use one of: ${PRIORITY_LIST_TEXT}` }], isError: true };
-      try {
-        const ticket = await tickets.create(
-          { ...args, status, priority, dueAt: args.dueAt === undefined ? undefined : new Date(args.dueAt) },
-          changedBy,
-        );
-        return { content: [{ type: 'text', text: JSON.stringify(ticket, null, 2) }] };
-      } catch (err) {
-        if (err instanceof CustomFieldValidationError || err instanceof ProjectValidationError) {
-          return { content: [{ type: 'text', text: err.message }], isError: true };
-        }
-        throw err;
-      }
-    },
-  );
-
-  server.tool(
-    'update_ticket',
-    'Update fields on an existing ticket.',
-    {
-      id: z.number().int().describe('Ticket ID to update'),
-      title: z.string().optional(),
-      summary: z.string().optional(),
-      description: z.string().optional(),
-      status: z.string().optional().describe(`One of: ${STATUS_LIST_TEXT} (case-insensitive)`),
-      priority: z.string().optional().describe(`One of: ${PRIORITY_LIST_TEXT} (case-insensitive)`),
-      assignee: z.string().optional(),
-      companyName: z.string().optional(),
-      teamId: z.number().int().nullable().optional().describe('Route to a team/queue; null clears it (see list_teams)'),
-      projectId: z.number().int().positive().nullable().optional().describe('Change the ticket project and inherited contract; null clears both'),
-      customFields: z.record(z.string(), z.unknown()).optional().describe('Partial custom field values to merge; null clears a key (see list_custom_fields)'),
-      dueAt: z.string().datetime({ offset: true }).nullable().optional().describe('Manual deadline (ISO 8601) — overrides the SLA resolution target; null clears it (falls back to SLA)'),
-    },
-    async ({ id, dueAt, ...fields }) => {
-      const changedBy = actor;
-      if (fields.status !== undefined) {
-        const status = normalizeStatus(fields.status);
-        if (!status) return { content: [{ type: 'text', text: `Unknown status "${fields.status}" — use one of: ${STATUS_LIST_TEXT}` }], isError: true };
-        fields.status = status;
-      }
-      if (fields.priority !== undefined) {
-        const priority = normalizePriority(fields.priority);
-        if (!priority) return { content: [{ type: 'text', text: `Unknown priority "${fields.priority}" — use one of: ${PRIORITY_LIST_TEXT}` }], isError: true };
-        fields.priority = priority;
-      }
-      try {
-        const updated = await tickets.update(
-          id,
-          { ...fields, dueAt: dueAt === undefined ? undefined : dueAt === null ? null : new Date(dueAt) },
-          changedBy,
-        );
-        return { content: [{ type: 'text', text: JSON.stringify(updated, null, 2) }] };
-      } catch (err) {
-        if (err instanceof CustomFieldValidationError || err instanceof ProjectValidationError) {
-          return { content: [{ type: 'text', text: err.message }], isError: true };
-        }
-        throw err;
-      }
-    },
-  );
-
-  server.tool(
-    'add_note',
-    'Add a note to a ticket.',
-    {
-      ticketId: z.number().int(),
-      content: z.string().describe('Note text'),
-    },
-    async ({ ticketId, content }) => {
-      const changedBy = actor;
-      const note = await notes.create(
-        ticketId,
-        {
-          content,
-          author: actor,
-          noteType: 'note',
-          queueForTicketSync: true,
-          visibility: 'public',
-          via: 'mcp',
-        },
-        changedBy
-      );
-      return { content: [{ type: 'text', text: JSON.stringify(note, null, 2) }] };
     },
   );
 
@@ -670,37 +570,6 @@ export function buildMcpServer(actor: string, userId: number, role: UserRole): M
   );
 
   server.tool(
-    'send_ticket_email',
-    'Send an HTML/plain email from a ticket. The message is threaded and recorded on the ticket timeline as an email note.',
-    {
-      ticketId: z.number().int(),
-      to: z.union([z.string(), z.array(z.string())]).describe('Recipient address(es)'),
-      cc: z.array(z.string()).optional(),
-      subject: z.string(),
-      html: z.string().optional().describe('HTML body (sanitized server-side)'),
-      text: z.string().optional().describe('Plain-text body; derived from html when omitted'),
-      author: z.string().optional().default('MCP Agent'),
-    },
-    async ({ ticketId, to, cc, subject, html, text, author }) => {
-      if (!html && !text) {
-        return { content: [{ type: 'text', text: 'Provide an html or text body' }], isError: true };
-      }
-      if (!(await mailTransport.isConfigured())) {
-        return { content: [{ type: 'text', text: 'SMTP is not configured' }], isError: true };
-      }
-      try {
-        const { messageId } = await ticketMail.sendTicketEmail(
-          ticketId,
-          { to, cc, subject, html, text, author, actorSub: actor },
-        );
-        return { content: [{ type: 'text', text: JSON.stringify({ ok: true, messageId }, null, 2) }] };
-      } catch (err) {
-        return { content: [{ type: 'text', text: (err as Error).message }], isError: true };
-      }
-    },
-  );
-
-  server.tool(
     'get_ticket_history',
     'Get the full audit log for a ticket showing every field change.',
     { ticketId: z.number().int() },
@@ -832,12 +701,12 @@ export async function mcpRoutes(app: FastifyInstance) {
     reply.raw.on('close', () => transports.delete(transport.sessionId));
 
     const actor = actorFor(req.user.username, 'mcp');
-    const mcpServer = buildMcpServer(actor, req.user.id, req.user.role);
+    const mcpServer = buildMcpServer(actor, req.user.id, req.user.role, mcpInvoker(app, req.user.id, req.user.role));
     await mcpServer.connect(transport);
   });
 
   // POST endpoint — MCP client sends messages here
-  app.post('/mcp/messages', async (req, reply) => {
+  app.post('/mcp/messages', { bodyLimit: 12 * 1024 * 1024 }, async (req, reply) => {
     const sessionId = (req.query as Record<string, string>).sessionId;
     const session = transports.get(sessionId);
     if (!session) {
@@ -861,6 +730,6 @@ export async function mcpRoutes(app: FastifyInstance) {
     }
     // handlePostMessage writes the response to reply.raw directly.
     reply.hijack();
-    await session.transport.handlePostMessage(req.raw, reply.raw, req.body);
+    await withMcpMessage(req, () => session.transport.handlePostMessage(req.raw, reply.raw, req.body));
   });
 }
