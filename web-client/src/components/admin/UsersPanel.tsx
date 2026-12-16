@@ -28,6 +28,8 @@ import { alpha, useTheme } from "@mui/material/styles";
 import PeopleOutlined from "@mui/icons-material/PeopleOutlined";
 import PersonAddOutlined from "@mui/icons-material/PersonAddOutlined";
 import KeyOutlined from "@mui/icons-material/KeyOutlined";
+import MarkEmailUnreadOutlined from "@mui/icons-material/MarkEmailUnreadOutlined";
+import WelcomeEmailDialog from "./WelcomeEmailDialog";
 import DeleteOutline from "@mui/icons-material/DeleteOutlineOutlined";
 import SearchOffOutlined from "@mui/icons-material/SearchOffOutlined";
 import * as api from "../../api/client";
@@ -52,6 +54,7 @@ export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspac
   const isPhone = useIsPhone();
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
+  const [welcoming, setWelcoming] = useState<api.ManagedUser | null>(null);
   const [resetting, setResetting] = useState<api.ManagedUser | null>(null);
   const [deleting, setDeleting] = useState<api.ManagedUser | null>(null);
 
@@ -130,6 +133,13 @@ export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspac
       ),
       actions: (
         <>
+          <Tooltip title={!u.isActive ? "Account is inactive" : !u.email?.trim() ? "An email address is required" : "Send welcome email"}>
+            <span>
+              <IconButton aria-label={`Send welcome email to ${name}`} disabled={!u.isActive || !u.email?.trim()} onClick={() => setWelcoming(u)}>
+                <MarkEmailUnreadOutlined fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
           {u.authProvider === "local" && !hostedOidc && (
             <Tooltip title="Reset password">
               <IconButton aria-label={`Reset password for ${name}`} onClick={() => setResetting(u)}><KeyOutlined fontSize="small" /></IconButton>
@@ -189,9 +199,9 @@ export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspac
                     {c.mfa}
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>Seen <When iso={u.lastSeenAt} /></Typography>
                   </Stack>
-                  <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
                     <Box sx={{ flexGrow: 1 }}>{c.role}</Box>
-                    {c.actions}
+                    <Box sx={{ display: "flex", ml: "auto" }}>{c.actions}</Box>
                   </Stack>
                   {hostedWorkspace && c.support && (
                     <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
@@ -306,6 +316,16 @@ export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspac
           }
         }}
       />
+      {welcoming && (
+        <WelcomeEmailDialog
+          user={welcoming}
+          onClose={() => setWelcoming(null)}
+          onSent={() => {
+            toast.notify(true, `Welcome email sent to ${welcoming.email}`);
+            setWelcoming(null);
+          }}
+        />
+      )}
       <ResetPasswordDialog
         user={resetting}
         onClose={() => setResetting(null)}

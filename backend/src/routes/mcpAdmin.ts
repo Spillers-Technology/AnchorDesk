@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { welcomeInput } from '../services/mail/welcomeEmail';
 import { admin, staff, id, name, flag, text, nullable, limit, instant } from './mcpCatalog';
 
 const project = z.strictObject({
@@ -83,6 +84,9 @@ export const adminOperations = [
   admin('create_user', 'POST', '/users', 'Create a local staff account.', { username: z.string().min(1), password, ...user }),
   admin('update_user', 'PATCH', '/users/:id', 'Change staff profile, role or activation.', { id, ...user, isActive: flag }),
   admin('reset_user_password', 'POST', '/users/:id/password', 'Reset a local staff password.', { id, password }),
+  admin('send_welcome_email', 'POST', '/users/:id/welcome-email',
+    'Preview a staff welcome email or send it to the saved address with explicit approval. Use plain text and omit credentials.',
+    { id, ...welcomeInput.shape }),
   admin('delete_user', 'DELETE', '/users/:id', 'Remove a staff account.', { id }),
   admin('get_auth_settings', 'GET', '/auth/settings', 'Read local, OIDC, SAML and MFA configuration without secrets.'),
   admin('update_auth_settings', 'PATCH', '/auth/settings', 'Update sign-in policies. Verify another admin sign-in path before disabling a method.', {

@@ -4,6 +4,10 @@ Developer reference for working with this codebase. Keep this document updated a
 
 ---
 
+## Staff welcome email in 2.14.1
+
+Keep the web composer and MCP tool on the same staff-manager route. Both preview and send render through `services/mail/welcomeEmail.ts`. Treat message content as plain text, check the saved recipient again on send and keep secrets and message content out of audit records. Use a mock SMTP transport for delivery tests. Include the `welcome-email` view in mobile checks.
+
 ## MCP parity in 2.14.0
 
 Self-hosted staff operations use individual tools with strict schemas. Add new actions to `routes/mcpOperations.ts`, `mcpAdmin.ts` or `mcpSync.ts`. Keep paths fixed and preserve the normal Fastify auth hook and route guards. The current MCP message supplies the credentials. Never take identity or headers from tool arguments. Maintain the mounted-route and admin navigation checks in `mcpParity.test.ts` and add call coverage. Test `integration/mcp.postgres.test.ts` with the disposable PostgreSQL runner. Notes default to internal. See [MCP permissions and upgrade steps](docs/mcp-auth.md).
