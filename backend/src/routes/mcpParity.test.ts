@@ -45,7 +45,7 @@ const serviceTools: Record<string, string> = {
 };
 
 const excluded = new Set([
-  'GET /ws', 'GET /mcp/sse', 'POST /mcp/messages',
+  'GET /ws', 'GET /mcp/sse', 'GET /mcp/http', 'POST /mcp/http', 'DELETE /mcp/http', 'POST /mcp/messages',
   'POST /auth/tokens', 'DELETE /auth/mfa', 'POST /auth/password',
   'GET /users/invitations', 'POST /users/invitations', 'DELETE /users/invitations/:id',
   'GET /tickets/:id/attended-support', 'POST /tickets/:id/attended-support',

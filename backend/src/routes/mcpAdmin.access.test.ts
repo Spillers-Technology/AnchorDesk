@@ -1,5 +1,7 @@
 import Fastify from 'fastify';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { registerAuthHook } from '../middleware/auth';
 import * as tokens from '../services/auth/apiTokens';
@@ -31,7 +33,13 @@ jest.mock('../services/storage', () => ({
 const resolveToken = jest.mocked(tokens.resolve);
 const saveContract = jest.mocked(projects.saveContract);
 
-it('reuses real REST validation and records MCP audit attribution through authenticated SSE', async () => {
+afterEach(() => {
+  resolveToken.mockReset();
+  saveContract.mockReset();
+  jest.restoreAllMocks();
+});
+
+it.each(['SSE', 'HTTP'])('reuses REST validation and audit attribution through authenticated %s', async protocol => {
   const app = Fastify({ forceCloseConnections: true });
   const admin = {
     id: 7, username: 'alice', displayName: 'Alice', email: null, role: 'admin',
@@ -46,7 +54,9 @@ it('reuses real REST validation and records MCP audit attribution through authen
   const base = await app.listen({ host: '127.0.0.1', port: 0 });
   const headers = { Authorization: 'Bearer test-admin-token' };
   const client = new Client({ name: 'admin-route-test', version: '1.0.0' });
-  const transport = new SSEClientTransport(new URL('/mcp/sse', base), {
+  const transport = protocol === 'HTTP'
+    ? new StreamableHTTPClientTransport(new URL('/mcp/http', base), { requestInit: { headers } })
+    : new SSEClientTransport(new URL('/mcp/sse', base), {
     requestInit: { headers },
     eventSourceInit: {
       fetch: (input, init) => {
@@ -87,6 +97,48 @@ it('reuses real REST validation and records MCP audit attribution through authen
     expect(resolveToken).toHaveBeenCalledWith('test-admin-token');
   } finally {
     await client.close();
+    await app.close();
+  }
+});
+
+it('advertises the correct OAuth resource and checks the origin and method for HTTP', async () => {
+  const app = Fastify();
+  await registerAuthHook(app);
+  await app.register(mcpRoutes);
+  try {
+    const url = '/mcp/http';
+    const challenge = await app.inject({ method: 'POST', url });
+    expect(challenge.statusCode).toBe(401);
+    const metadata = '/.well-known/oauth-protected-resource/mcp/http';
+    expect(challenge.headers['www-authenticate']).toContain(metadata);
+    const discovery = await app.inject({ method: 'GET', url: metadata });
+    expect(discovery.statusCode).toBe(200);
+    expect(new URL(discovery.json().resource).pathname).toBe(url);
+    resolveToken.mockResolvedValue({ id: 8, username: 'reader', role: 'readonly' } as Awaited<ReturnType<typeof tokens.resolve>>);
+    const headers = { authorization: 'Bearer test-admin-token' };
+    const get = await app.inject({ method: 'GET', url, headers });
+    expect(get.statusCode).toBe(405);
+    expect(get.headers.allow).toBe('POST');
+    const missing = await app.inject({
+      method: 'POST', url: '/mcp/messages?sessionId=missing', headers,
+      payload: { method: 'tools/call', params: { name: 'add_note' } },
+    });
+    expect(missing.statusCode).toBe(404);
+    const legacy = await app.inject({ url: '/.well-known/oauth-protected-resource/mcp/sse' });
+    expect(new URL(legacy.json().resource).pathname).toBe('/mcp/sse');
+    const foreign = await app.inject({ method: 'POST', url, headers: { ...headers, origin: 'https://foreign.invalid' }, payload: {} });
+    expect(foreign.statusCode).toBe(403);
+    expect(foreign.json().error).toBe('Invalid MCP origin');
+    resolveToken.mockResolvedValue({ id: 7, username: 'alice', role: 'admin' } as Awaited<ReturnType<typeof tokens.resolve>>);
+    const end = await app.inject({ method: 'DELETE', url, headers });
+    expect(end.statusCode).toBe(405);
+    expect(end.headers.allow).toBe('POST');
+    const close = jest.spyOn(McpServer.prototype, 'close');
+    jest.spyOn(McpServer.prototype, 'connect').mockRejectedValueOnce(new Error('Setup failed'));
+    const failed = await app.inject({ method: 'POST', url, headers, payload: {} });
+    expect(failed.statusCode).toBe(500);
+    expect(close).toHaveBeenCalledTimes(1);
+  } finally {
     await app.close();
   }
 });

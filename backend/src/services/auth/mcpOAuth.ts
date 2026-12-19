@@ -1,6 +1,7 @@
 import { config } from '../../config/config';
 import { MCP_SCOPE } from './oauthProvider';
 
+export const MCP_HTTP_PATH = '/mcp/http';
 const MCP_RESOURCE_PATH = '/mcp/sse';
 const PROTECTED_RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource';
 
@@ -20,12 +21,12 @@ export function mcpResourceUrl(): string {
   return publicUrl(MCP_RESOURCE_PATH);
 }
 
-export function mcpProtectedResourceMetadataUrl(): string {
-  return publicUrl(PROTECTED_RESOURCE_METADATA_PATH);
+export function mcpProtectedResourceMetadataUrl(http = false): string {
+  return publicUrl(PROTECTED_RESOURCE_METADATA_PATH + (http ? MCP_HTTP_PATH : ''));
 }
 
-export function mcpWwwAuthenticateHeader(): string {
-  return `Bearer realm="anchordesk-mcp", resource_metadata="${mcpProtectedResourceMetadataUrl()}"`;
+export function mcpWwwAuthenticateHeader(http = false): string {
+  return `Bearer realm="anchordesk-mcp", resource_metadata="${mcpProtectedResourceMetadataUrl(http)}"`;
 }
 
 /**
@@ -35,9 +36,9 @@ export function mcpWwwAuthenticateHeader(): string {
  * external IdPs allow — and it keeps the resource + authorization servers on one
  * origin, which is what these clients expect.
  */
-export function buildMcpProtectedResourceMetadata(): McpProtectedResourceMetadata {
+export function buildMcpProtectedResourceMetadata(http = false): McpProtectedResourceMetadata {
   return {
-    resource: mcpResourceUrl(),
+    resource: http ? publicUrl(MCP_HTTP_PATH) : mcpResourceUrl(),
     authorization_servers: [config.appBaseUrl],
     bearer_methods_supported: ['header'],
     scopes_supported: [MCP_SCOPE],

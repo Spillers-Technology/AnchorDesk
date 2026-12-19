@@ -1,6 +1,24 @@
 # MCP Authentication
 
-AnchorDesk exposes its Model Context Protocol server at `/mcp/sse`. The MCP
+AnchorDesk 2.14.2 supports two Model Context Protocol transports. Use
+`https://your-anchordesk.example.com/mcp/http` for Streamable HTTP clients
+such as Google Antigravity. Keep existing SSE connections on `/mcp/sse`.
+Both accept the same personal tokens and OAuth flow described below. Substitute
+`/mcp/http` for `/mcp/sse` in the examples for a Streamable HTTP client.
+
+For Antigravity CLI, run `agy mcp add --type http anchordesk https://your-anchordesk.example.com/mcp/http`.
+Open `/mcp` in the CLI, select the server and authenticate with the intended
+staff account. Use a dedicated readonly account for reporting. Even a read
+can expose ticket content to the client. Review the consent screen before connecting.
+
+The HTTP endpoint authenticates each POST independently. It returns JSON
+for requests and accepts notifications without a persistent session. A GET
+returns 405 after authentication. Forward the Authorization and Accept headers
+and the path-specific discovery URL `/.well-known/oauth-protected-resource/mcp/http`.
+Set APP_BASE_URL to the canonical HTTPS origin. Requests that supply an Origin
+must match it.
+
+The MCP
 server can create and update tickets, add notes, log time, send ticket email,
 work complete ticket checklists and reusable templates, use
 labels/teams/custom fields/views, search, and read ticket history, so `/mcp/*`
