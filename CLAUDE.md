@@ -4,6 +4,10 @@ Developer reference for working with this codebase. Keep this document updated a
 
 ---
 
+## Streamable HTTP in 2.14.2
+
+Keep the stateless `/mcp/http` and session-based `/mcp/sse` transports on the same tool catalog and permission checks. Test both SDK clients and preserve path-specific OAuth discovery.
+
 ## Staff welcome email in 2.14.1
 
 Keep the web composer and MCP tool on the same staff-manager route. Both preview and send render through `services/mail/welcomeEmail.ts`. Treat message content as plain text, check the saved recipient again on send and keep secrets and message content out of audit records. Use a mock SMTP transport for delivery tests. Include the `welcome-email` view in mobile checks.

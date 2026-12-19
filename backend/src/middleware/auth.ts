@@ -29,7 +29,7 @@ import * as userRepo from '../repositories/userRepository';
 import * as apiTokens from '../services/auth/apiTokens';
 import { isPortalSessionAllowed, isPublic } from './publicPaths';
 import { mcpCaller } from '../services/auth/mcpRequest';
-import { mcpWwwAuthenticateHeader } from '../services/auth/mcpOAuth';
+import { MCP_HTTP_PATH, mcpWwwAuthenticateHeader } from '../services/auth/mcpOAuth';
 import { authorizePortalKbRead } from './kbPortalAccess';
 import type { RequesterPrincipal } from '../types/principal';
 import { isPortalEnabled } from '../services/settingsService';
@@ -172,7 +172,7 @@ function isMcpRequest(url: string): boolean {
 
 function unauthorized(request: FastifyRequest, reply: FastifyReply) {
   if (isMcpRequest(request.url)) {
-    reply.header('WWW-Authenticate', mcpWwwAuthenticateHeader());
+    reply.header('WWW-Authenticate', mcpWwwAuthenticateHeader(request.url.split('?')[0] === MCP_HTTP_PATH));
   }
   return reply.status(401).send({ error: 'Authentication required' });
 }
@@ -320,11 +320,9 @@ function enforceBaseline(request: FastifyRequest, reply: FastifyReply) {
   }
   const method = request.method.toUpperCase();
   const isWrite = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
-  // MCP multiplexes read and mutation tools through one POST endpoint. Its
-  // parsed-body handler binds the transport to this user and allows readonly
-  // callers only an explicit set of read tools. No other POST is exempt.
-  const isMcpMessageTransport =
-    request.url.split('?')[0] === '/mcp/messages';
+  // Both MCP POST handlers check the parsed message against the readonly tool list.
+  const path = request.url.split('?')[0];
+  const isMcpMessageTransport = method === 'POST' && (path === '/mcp/messages' || path === MCP_HTTP_PATH);
   if (
     isWrite &&
     request.user.role === 'readonly' &&

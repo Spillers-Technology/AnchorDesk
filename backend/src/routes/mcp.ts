@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { UserRole } from '@prisma/client';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { config } from '../config/config';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { z } from 'zod';
 import * as tickets from '../repositories/ticketRepository';
@@ -26,7 +28,7 @@ import * as mergeService from '../services/merge/mergeService';
 import { MergeLedgerFormatError } from '../services/merge/mergeLedger';
 import { mcpInvoker, withMcpMessage, type Invoke } from '../services/auth/mcpRequest';
 import { actorFor } from '../middleware/auth';
-import { buildMcpProtectedResourceMetadata } from '../services/auth/mcpOAuth';
+import { MCP_HTTP_PATH, buildMcpProtectedResourceMetadata } from '../services/auth/mcpOAuth';
 import { registerKbTools } from './mcpKb';
 import { registerReportTools } from './mcpReports';
 import { registerPortalTools } from './mcpPortal';
@@ -36,7 +38,7 @@ const MAX_DUE_OFFSET_MINUTES = 60 * 24 * 365;
 
 /**
  * The auth middleware normally blocks every readonly POST. MCP necessarily
- * sends reads and writes through one POST transport, so /mcp/messages defers
+ * sends reads and writes through POST transports, so both handlers defer
  * that decision to this explicit tool allowlist after the JSON-RPC body has
  * been parsed. Keep this list conservative: an omitted read fails closed.
  */
@@ -677,12 +679,55 @@ export async function mcpRoutes(app: FastifyInstance) {
     { transport: SSEServerTransport; userId: number; role: UserRole }
   >();
 
-  async function sendProtectedResourceMetadata(_req: FastifyRequest, reply: FastifyReply) {
-    return reply.send(buildMcpProtectedResourceMetadata());
+  async function sendProtectedResourceMetadata(req: FastifyRequest, reply: FastifyReply) {
+    const http = req.url.split('?')[0] === '/.well-known/oauth-protected-resource' + MCP_HTTP_PATH;
+    return reply.send(buildMcpProtectedResourceMetadata(http));
   }
 
   app.get('/.well-known/oauth-protected-resource', sendProtectedResourceMetadata);
   app.get('/.well-known/oauth-protected-resource/*', sendProtectedResourceMetadata);
+
+  function checkToolAccess(req: FastifyRequest, reply: FastifyReply, done: () => void) {
+    if (req.user.role === 'readonly' && !isReadonlyMcpMessageAllowed(req.body)) {
+      reply.status(403).send({ error: 'Read-only role cannot invoke this MCP tool' });
+      return;
+    }
+    done();
+  }
+  const messageOptions = { bodyLimit: 12 * 1024 * 1024, preHandler: checkToolAccess };
+
+  // Stateless Streamable HTTP. A fresh server per POST binds all tool handlers
+  // to that request's authenticated identity, even when clients share a proxy.
+  const origin = new URL(config.appBaseUrl).origin;
+  function checkOrigin(req: FastifyRequest, reply: FastifyReply, done: () => void) {
+    if (req.headers.origin !== undefined && req.headers.origin !== origin) {
+      reply.status(403).send({ error: 'Invalid MCP origin' });
+      return;
+    }
+    done();
+  }
+  app.get(MCP_HTTP_PATH, { onRequest: checkOrigin }, async (_req, reply) =>
+    reply.header('Allow', 'POST').code(405).send());
+  app.post(MCP_HTTP_PATH, { ...messageOptions, onRequest: checkOrigin }, async (req, reply) => {
+    const { id, username, role } = req.user;
+    const server = buildMcpServer(actorFor(username, 'mcp'), id, role, mcpInvoker(app, id, role));
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    });
+    await server.connect(transport);
+    reply.hijack();
+    reply.raw.once('close', () => {
+      void server.close().catch(err => req.log.warn({ err }, 'MCP transport cleanup failed'));
+    });
+    try {
+      await withMcpMessage(req, () => transport.handleRequest(req.raw, reply.raw, req.body));
+    } catch (err) {
+      req.log.error({ err }, 'MCP transport failed');
+      if (!reply.raw.headersSent) reply.raw.writeHead(500);
+      reply.raw.end();
+    }
+  });
 
   // SSE endpoint — MCP client connects here to receive events. The auth hook has
   // already resolved req.user from the personal access token on the upgrade, so
@@ -706,7 +751,7 @@ export async function mcpRoutes(app: FastifyInstance) {
   });
 
   // POST endpoint — MCP client sends messages here
-  app.post('/mcp/messages', { bodyLimit: 12 * 1024 * 1024 }, async (req, reply) => {
+  app.post('/mcp/messages', messageOptions, async (req, reply) => {
     const sessionId = (req.query as Record<string, string>).sessionId;
     const session = transports.get(sessionId);
     if (!session) {
@@ -719,14 +764,6 @@ export async function mcpRoutes(app: FastifyInstance) {
       session.role !== req.user.role
     ) {
       return reply.status(403).send({ error: 'MCP session identity mismatch; reconnect' });
-    }
-    if (
-      req.user.role === 'readonly' &&
-      !isReadonlyMcpMessageAllowed(req.body)
-    ) {
-      return reply.status(403).send({
-        error: 'Read-only role cannot invoke this MCP tool',
-      });
     }
     // handlePostMessage writes the response to reply.raw directly.
     reply.hijack();

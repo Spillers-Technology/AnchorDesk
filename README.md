@@ -212,7 +212,7 @@ Local tickets are the source of truth. Integrations ingest into or act on those 
 | **Scripts** | Tactical catalog, device sync, immediate/scheduled jobs, and job history |
 | **Mail** | SMTP status and `POST /tickets/:id/email`; IMAP polling is managed under `/mailboxes` |
 | **Sync** | Provider list/status, inbound sync runs, and sync logs; legacy read-only `/cw/tickets/*` routes remain available |
-| **MCP** | SSE transport at `/mcp/sse` with client messages at `/mcp/messages`; staff and admin tools cover tickets, projects, contracts, queues, CRM, mail, automation, devices, sync, audit and settings under the connection’s normal permissions; OAuth protected-resource metadata at `/.well-known/oauth-protected-resource`; authorization-server metadata at `/.well-known/oauth-authorization-server` |
+| **MCP** | Streamable HTTP at `/mcp/http` and SSE transport at `/mcp/sse` with client messages at `/mcp/messages`; staff and admin tools cover tickets, projects, contracts, queues, CRM, mail, automation, devices, sync, audit and settings under the connection’s normal permissions; OAuth protected-resource metadata at `/.well-known/oauth-protected-resource`; authorization-server metadata at `/.well-known/oauth-authorization-server` |
 | **Health** | `GET /ping` → `pong` |
 
 Probes authenticate with an `X-Probe-Key` API key and are exempt from browser auth. Other routes require a session cookie or bearer token (personal access token or OIDC bearer where configured) unless `OIDC_DISABLED=true`. `readonly` users cannot mutate data, and sensitive administration and sync operations require the `admin` role.
@@ -242,7 +242,7 @@ The wire contract lives in [backend/src/providers/NetVizProvider.ts](backend/src
 - [docs/upgrading.md](docs/upgrading.md) — the upgrade procedure and per-version notes
 - [docs/backup-restore.md](docs/backup-restore.md) — what to back up, how, and a restore you can rehearse
 - [SECURITY.md](SECURITY.md) — supported versions and how to report a vulnerability
-- [docs/releases/](docs/releases/) — full per-version release notes (latest: [2.14.1 — Staff welcome email](docs/releases/RELEASE_NOTES_v2.14.1.md)); see [CHANGELOG.md](CHANGELOG.md) for the condensed log
+- [docs/releases/](docs/releases/) — full per-version release notes (latest: [2.14.2 — Streamable HTTP for MCP](docs/releases/RELEASE_NOTES_v2.14.2.md)); see [CHANGELOG.md](CHANGELOG.md) for the condensed log
 - [CLAUDE.md](CLAUDE.md) — developer reference
 
 ## Support and pricing

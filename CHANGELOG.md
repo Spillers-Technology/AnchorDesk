@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.14.2 — 2026-12-19 — Streamable HTTP for MCP
+
+- Add authenticated Streamable HTTP at `/mcp/http` with endpoint-specific OAuth discovery. Existing SSE clients continue to use `/mcp/sse`. Both transports enforce the same tool permissions. No migrations.
+
 ## 2.14.1 — 2026-12-15 — Staff welcome email
 
 - Staff managers can customize, preview and send an HTML welcome email with a plain-text alternative to an active user’s saved address.
