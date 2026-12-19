@@ -687,14 +687,14 @@ export async function mcpRoutes(app: FastifyInstance) {
   app.get('/.well-known/oauth-protected-resource', sendProtectedResourceMetadata);
   app.get('/.well-known/oauth-protected-resource/*', sendProtectedResourceMetadata);
 
-  function checkToolAccess(req: FastifyRequest, reply: FastifyReply, done: () => void) {
+  function toolDenied(req: FastifyRequest, reply: FastifyReply): boolean {
     if (req.user.role === 'readonly' && !isReadonlyMcpMessageAllowed(req.body)) {
       reply.status(403).send({ error: 'Read-only role cannot invoke this MCP tool' });
-      return;
+      return true;
     }
-    done();
+    return false;
   }
-  const messageOptions = { bodyLimit: 12 * 1024 * 1024, preHandler: checkToolAccess };
+  const messageOptions = { bodyLimit: 12 * 1024 * 1024 };
 
   // Stateless Streamable HTTP. A fresh server per POST binds all tool handlers
   // to that request's authenticated identity, even when clients share a proxy.
@@ -706,24 +706,39 @@ export async function mcpRoutes(app: FastifyInstance) {
     }
     done();
   }
-  app.get(MCP_HTTP_PATH, { onRequest: checkOrigin }, async (_req, reply) =>
-    reply.header('Allow', 'POST').code(405).send());
+  const methodNotAllowed = async (_req: FastifyRequest, reply: FastifyReply) =>
+    reply.header('Allow', 'POST').code(405).send();
+  app.get(MCP_HTTP_PATH, { onRequest: checkOrigin }, methodNotAllowed);
+  app.delete(MCP_HTTP_PATH, { onRequest: checkOrigin }, methodNotAllowed);
   app.post(MCP_HTTP_PATH, { ...messageOptions, onRequest: checkOrigin }, async (req, reply) => {
+    if (toolDenied(req, reply)) return reply;
     const { id, username, role } = req.user;
     const server = buildMcpServer(actorFor(username, 'mcp'), id, role, mcpInvoker(app, id, role));
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
     });
-    await server.connect(transport);
-    reply.hijack();
-    reply.raw.once('close', () => {
-      void server.close().catch(err => req.log.warn({ err }, 'MCP transport cleanup failed'));
+    // A client may disconnect while the SDK is connecting. Close a partially
+    // initialized server too, and never dispatch a call on a closed socket.
+    let closing: Promise<void> | undefined;
+    const close = () => closing ??= server.close().catch(err => {
+      req.log.warn({ err }, 'MCP transport cleanup failed');
     });
     try {
+      await server.connect(transport);
+      if (reply.raw.destroyed || reply.raw.closed) {
+        reply.hijack();
+        await close();
+        return;
+      }
+      reply.raw.once('close', close);
+      reply.hijack();
       await withMcpMessage(req, () => transport.handleRequest(req.raw, reply.raw, req.body));
     } catch (err) {
+      await close();
+      if (!reply.sent) throw err;
       req.log.error({ err }, 'MCP transport failed');
+      if (reply.raw.destroyed || reply.raw.writableEnded) return;
       if (!reply.raw.headersSent) reply.raw.writeHead(500);
       reply.raw.end();
     }
@@ -765,6 +780,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     ) {
       return reply.status(403).send({ error: 'MCP session identity mismatch; reconnect' });
     }
+    if (toolDenied(req, reply)) return reply;
     // handlePostMessage writes the response to reply.raw directly.
     reply.hijack();
     await withMcpMessage(req, () => session.transport.handlePostMessage(req.raw, reply.raw, req.body));
