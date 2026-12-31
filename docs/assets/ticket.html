@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; img-src 'none'">
+  <title>Try AnchorDesk • Sample ticket #10482</title>
+  <link rel="stylesheet" href="ticket.css">
+  <script defer src="ticket.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" class="symbols" aria-hidden="true">
+    <symbol id="edit" viewBox="0 0 24 24"><path d="m15 5 4 4M4 20l4-1L21 6l-3-3L5 16z"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="paper" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 14h6m-3-3v6"/></symbol>
+    <symbol id="clip" viewBox="0 0 24 24"><path d="m20 11-8.2 8.2a5.7 5.7 0 0 1-8-8l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8-8"/></symbol>
+    <symbol id="mail" viewBox="0 0 24 24"><rect x="2" y="5" rx="2" width="20" height="14"/><path d="m3 6 9 7 9-7"/></symbol>
+    <symbol id="bolt" viewBox="0 0 24 24"><path d="M14 2 5 14h6l-1 8 9-12h-6z"/></symbol>
+    <symbol id="rotate" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></symbol>
+  </svg>
+  <header>
+    <div class="row"><b class="number">#10482</b>ACME Manufacturing <span class="vip">vip</span>
+      <button id="reset" aria-label="Reset demo" title="Reset demo"><svg><use href="#rotate"/></svg><span>Reset</span></button>
+    </div>
+    <button id="title" aria-label="Edit title"><span>VPN drops every 12 minutes on ACME-FW-01</span><svg><use href="#edit"/></svg></button>
+    <form id="rename" hidden>
+      <input aria-label="Ticket title" required maxlength="100" autocomplete="off">
+      <button>Save</button><button type="button" id="cancel" aria-label="Cancel title edit">×</button>
+    </form>
+  </header>
+
+  <div class="tools">
+    <button class="primary" aria-controls="note" aria-expanded="false"><svg><use href="#paper"/></svg>Add note</button>
+    <button aria-controls="time" aria-expanded="false"><svg><use href="#clock"/></svg>Log time <span id="total">35m</span></button>
+    <button aria-controls="files" aria-expanded="false"><svg><use href="#clip"/></svg>Files <span>1</span></button>
+    <button id="more" aria-controls="details" aria-expanded="false">Details</button>
+  </div>
+
+  <main>
+    <div class="work">
+      <form id="note" class="panel" hidden>
+        <label for="body"><svg><use href="#lock"/></svg>Internal note</label>
+        <textarea id="body" rows="3" maxlength="1000" required placeholder="What did you find?" autocomplete="off">Switched back to WAN1. The tunnel is stable.</textarea>
+        <div class="row"><small>Ctrl / ⌘ + Enter</small><button type="button" class="close">Close</button><button class="primary">Post note</button></div>
+      </form>
+      <form id="time" class="panel" hidden>
+        <label>Minutes <input autocomplete="off" type="number" min="1" max="1440" value="15" required></label>
+        <div class="presets">
+          <button type="button">15m</button><button type="button">30m</button><button type="button">1h</button><button type="button">2h</button>
+        </div>
+        <input type="text" aria-label="Work note" placeholder="Work note (optional)" maxlength="250" autocomplete="off">
+        <div class="row"><button type="button" class="close">Close</button><button class="primary">Log 15m</button></div>
+      </form>
+      <section id="files" class="panel" hidden>
+        <div class="row"><strong>Files</strong><button class="close">Close</button></div>
+        <details><summary>tunnel-snapshot.txt</summary>
+          <pre>ACME-FW-01   ·   WAN2
+09:38  Tunnel renegotiated
+09:50  Tunnel renegotiated
+10:02  Tunnel renegotiated</pre>
+        </details>
+      </section>
+      <section class="activity">
+        <div class="row"><h1>Activity</h1>
+          <select autocomplete="off" id="filter" aria-label="Filter activity">
+            <option value="all">All activity</option><option value="note">Notes</option><option value="time">Time</option><option value="email">Email</option><option value="change">Changes</option>
+          </select>
+        </div>
+        <ol tabindex="0" aria-label="Ticket activity, newest first">
+          <li data-kind="note"><i><svg><use href="#bolt"/></svg></i>
+            <div class="meta"><b>Automation</b><time>10:18 AM</time></div>
+            <p>Raised priority and routed this ticket to <strong>Network Operations</strong>.</p>
+          </li>
+          <li data-kind="time"><i><svg><use href="#clock"/></svg></i>
+            <div class="meta"><b>Jess Spillers</b><em>35m</em><time>10:15 AM</time></div>
+            <p>Checked the tunnel counters and saved a snapshot to the ticket.</p>
+          </li>
+          <li data-kind="email"><i><svg><use href="#mail"/></svg></i>
+            <div class="meta"><b>Maya Chen</b><em>Email</em><time>9:40 AM</time></div>
+            <p>We can reproduce it when shipping starts the batch scanner. Please keep the tunnel up until the 2 PM run finishes.</p>
+          </li>
+        </ol>
+        <p id="empty" hidden>No matching activity yet.</p>
+      </section>
+    </div>
+
+    <aside id="details" aria-label="Ticket details">
+      <div class="row"><h2>Details</h2><button class="close">Done</button></div>
+      <label><span>Status</span><select autocomplete="off" data-field="Status"><option>New</option><option selected>In Progress</option><option>Waiting</option><option>Resolved</option></select></label>
+      <label><span>Priority</span><select autocomplete="off" data-field="Priority"><option>Low</option><option>Medium</option><option selected>High</option><option>Critical</option></select></label>
+      <label><span>Assignee</span><select autocomplete="off" data-field="Assignee"><option>Jess Spillers</option><option>Priya Shah</option><option>Sam Rivera</option><option>You</option></select></label>
+      <h2>Checklist</h2>
+      <label><input autocomplete="off" type="checkbox" checked>Check firewall</label>
+      <label><input autocomplete="off" type="checkbox">Verify failover</label>
+    </aside>
+  </main>
+  <div id="notice" role="status"></div>
+</body>
+</html>

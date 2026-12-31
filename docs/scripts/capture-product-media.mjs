@@ -140,6 +140,11 @@ async function main() {
     await openDrawer(page, "Devices");
     await page.getByRole("heading", { name: "Device inventory" }).waitFor({ timeout: 20_000 });
     await page.screenshot({ path: path.join(outDir, "anchordesk-network.jpg"), type: "jpeg", quality: 90 });
+    await page.getByText("ACME edge firewall", { exact: true }).first().click();
+    await page.getByText("External references", { exact: true }).waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: path.join(outDir, "anchordesk-device.jpg"), type: "jpeg", quality: 90 });
+    await page.getByRole("button", { name: "Close", exact: true }).click();
 
     console.log("Rendering Ticket sync...");
     await openDrawer(page, "Admin console");

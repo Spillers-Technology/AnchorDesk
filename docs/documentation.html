@@ -73,7 +73,8 @@
     color: var(--ink);
     font-weight: 800;
   }
-  .brand svg { width: 30px; height: 30px; flex: 0 0 auto; }
+  .brand img { border-radius: 23%; }
+  [id] { scroll-margin-top: 74px; }
   .nav {
     margin-left: auto;
     display: flex;
@@ -529,18 +530,12 @@
 </script>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="logo" viewBox="0 0 24 24">
-    <rect width="24" height="24" rx="5" fill="#4f46e5"/>
-    <path d="M12 5v14M6 9a6 6 0 0 1 12 0c0 4-3 6-6 9-3-3-6-5-6-9z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
-  </symbol>
-</svg>
 
 <header>
   <div class="wrap topbar">
-    <a class="brand" href="index.html" aria-label="AnchorDesk home"><svg><use href="#logo"/></svg> AnchorDesk</a>
+    <a class="brand" href="index.html" aria-label="AnchorDesk home"><img src="anchordesk-favicon.png" width="32" height="32" alt=""> AnchorDesk</a>
     <nav class="nav" aria-label="Primary">
-      <a href="#release">v2.10.0</a>
+      <a href="#release">v2.15.0</a>
       <a href="#platform">Platform</a>
       <a href="#how">Quickstart</a>
       <a href="#setup">Setup</a>
@@ -557,7 +552,7 @@
   <div class="page-hero">
     <div class="wrap">
       <span class="crumb"><a href="index.html" style="color:inherit">AnchorDesk</a> / Documentation</span>
-      <h1>Everything under the hood, in one place.</h1>
+      <h1>AnchorDesk documentation</h1>
       <p>Release details, platform capabilities, setup, theming, integration status, and extension guides for the current AnchorDesk release line.</p>
     </div>
   </div>
@@ -565,8 +560,24 @@
   <section id="release">
     <div class="wrap">
       <div class="section-head">
-        <div class="kicker">Current version v2.10.0 Sounding Line — sync scope and the admin console redesign</div>
-        <h2>Customer access stays reviewable; customer feedback stays useful.</h2>
+        <div class="kicker">v2.15.0 · Ticket workspace</div>
+        <h2>Working a ticket</h2>
+        <p>Open a card on the board to see the latest activity. On a phone, switch between Activity, Details, Hierarchy and Checklist. <a href="index.html#demo">Try the sample ticket</a> or read the <a href="https://github.com/Spillers-Technology/AnchorDesk/releases/tag/v2.15.0">release notes</a>.</p>
+      </div>
+      <div class="release-grid">
+        <article class="tile"><strong>Edit the title</strong><p>Select the title or pencil. Press Enter to save or Escape to cancel.</p></article>
+        <article class="tile"><strong>Post a note</strong><p>Notes start as internal. Press Ctrl or Command + Enter to post. Choose Visible to customer to publish a customer update.</p></article>
+        <article class="tile"><strong>Log time</strong><p>Pick a duration or enter start and stop times. Check the work note, then confirm. You can switch tools without losing your draft.</p></article>
+        <article class="tile"><strong>Organize the work</strong><p>Drop attachments in Files. Use Hierarchy to link a parent or child ticket, see the child rollup or merge duplicates.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="portal" class="band">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="kicker">Customer portal</div>
+        <h2>Choose who can see each request.</h2>
         <p>Portal v2 adds self-registration with staff approval, auditable per-contact access grants, opt-in company scope and technician identity, plus customer feedback and a CSAT report.</p>
       </div>
       <div class="release-grid">
@@ -594,7 +605,7 @@
     </div>
   </section>
 
-  <section id="platform" class="band">
+  <section id="platform">
     <div class="wrap">
       <div class="section-head">
         <div class="kicker">Platform</div>
@@ -624,6 +635,7 @@
     <div class="wrap">
       <div class="section-head">
         <div class="kicker">How it works</div>
+        <p><a href="https://github.com/Spillers-Technology/AnchorDesk#quickstart">Start with the Quickstart</a> for prerequisites, environment files and database settings.</p>
         <h2>The database is the core. Integrations are adapters.</h2>
       </div>
       <div class="how">
@@ -635,14 +647,15 @@
         </div>
         <div class="codecard">
           <div class="codebar"><span></span><span></span><span></span></div>
-<pre><span class="c"># PostgreSQL and Adminer</span>
+<pre><span class="c"># Configure the root .env first (see Quickstart)</span>
 docker compose up -d db adminer
 
 <span class="c"># Backend config and schema</span>
 cp backend/.env.example backend/.env
+<span class="c"># Set the database URL and secrets before starting</span>
 cd backend
 npm ci
-npx prisma db push
+npx prisma migrate deploy
 npm start              <span class="c"># :8060</span>
 
 <span class="c"># Web client</span>
@@ -651,8 +664,8 @@ npm ci
 npm run dev            <span class="c"># :5173</span>
 
 <span class="c"># Current images</span>
-ghcr.io/spillers-technology/anchordesk-backend:<span class="v">2.10.0</span>
-ghcr.io/spillers-technology/anchordesk-web-client:<span class="v">2.10.0</span></pre>
+ghcr.io/spillers-technology/anchordesk-backend:<span class="v">2.15.0</span>
+ghcr.io/spillers-technology/anchordesk-web-client:<span class="v">2.15.0</span></pre>
         </div>
       </div>
     </div>
@@ -778,8 +791,8 @@ ghcr.io/spillers-technology/anchordesk-web-client:<span class="v">2.10.0</span><
         <p>Start with the README for setup, then branch into architecture, MCP auth, schema, mobile verification, and provider extension docs.</p>
       </div>
       <div class="docs-grid">
-        <a class="doc-link" href="https://github.com/Spillers-Technology/AnchorDesk#quickstart" target="_blank" rel="noopener">Quickstart<span>Local Compose, backend config, schema push, and web client.</span></a>
-        <a class="doc-link" href="https://github.com/Spillers-Technology/AnchorDesk/blob/main/docs/releases/RELEASE_NOTES_v2.10.0.md" target="_blank" rel="noopener">2.10.0 release guide<span>Sync scope — technician IDs, visible stop-sync with bypass requests, create in PSA — and the admin console redesign.</span></a>
+        <a class="doc-link" href="https://github.com/Spillers-Technology/AnchorDesk#quickstart" target="_blank" rel="noopener">Quickstart<span>Local Compose, backend config, migrations, and web client.</span></a>
+        <a class="doc-link" href="https://github.com/Spillers-Technology/AnchorDesk/blob/main/docs/releases/RELEASE_NOTES_v2.15.0.md" target="_blank" rel="noopener">2.15.0 release guide<span>Ticket workspace, activity filters, inline editing and upgrade information.</span></a>
         <a class="doc-link" href="https://github.com/Spillers-Technology/AnchorDesk/blob/main/docs/releases/RELEASE_NOTES_v2.9.0.md" target="_blank" rel="noopener">2.9.0 release guide<span>Versioned migrations with a fingerprinted 2.8.x baseline, honest integration labels, security and backup docs.</span></a>
         <a class="doc-link" href="https://github.com/Spillers-Technology/AnchorDesk/blob/main/docs/releases/RELEASE_NOTES_v2.8.0.md" target="_blank" rel="noopener">2.8.0 release guide<span>Reviewable portal access, opt-in scope and identity, CSAT feedback, and the report behind it.</span></a>
         <a class="doc-link" href="https://github.com/Spillers-Technology/AnchorDesk/blob/main/docs/architecture.md">Architecture<span>Source-of-truth database, auth flow, adapters, repositories, and delivery status.</span></a>
@@ -798,7 +811,7 @@ ghcr.io/spillers-technology/anchordesk-web-client:<span class="v">2.10.0</span><
 
 <footer>
   <div class="wrap">
-    <a class="brand" href="index.html"><svg><use href="#logo"/></svg> AnchorDesk</a>
+    <a class="brand" href="index.html"><img src="anchordesk-favicon.png" width="32" height="32" alt=""> AnchorDesk</a>
     <span>MIT (c) Joseph Spillers &middot; a <a href="https://spillerstech.us/">Spillers Technology</a> product</span>
     <nav aria-label="Footer">
       <a href="index.html">Home</a>

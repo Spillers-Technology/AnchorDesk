@@ -8,7 +8,7 @@ mocked `/api/*` responses (no backend or database needed):
   used by the README and the docs site (with the lightbox in
   `docs/assets/lightbox.js`). Captured views: **board**, **ticket modal**,
   **Reports**, the **Customer satisfaction** report card, both **TIME calendar**
-  modes, **Companies**, **Network**, and **Sync**. The old `anchordesk-my-day.jpg`
+  modes, **Companies**, **Device inventory**, **Device details**, and **Sync**. The old `anchordesk-my-day.jpg`
   path is retained as an alias capture of the TIME day spread so existing
   documentation links do not break.
 - **`capture-mobile-media.mjs`** — the **mobile verification matrix**
@@ -49,6 +49,27 @@ include reconstructed event provenance, partial frozen-SLA coverage, long-tail
 p50/p90 durations, every SLA state (including `onTrack`), old backlog, team and
 technician load, billable company time, a four-hour day inside an explicit
 eight-hour target, and a ticket lifecycle with frozen targets and breaches.
+
+## Public product preview
+
+GitHub Pages serves `docs/` directly. The homepage embeds a small in-memory
+simulation in `assets/ticket.html`. Keep it sandboxed without same-origin
+access so the outer page and its analytics cannot read visitor edits.
+Local forms need submit events. The frame's content security policy blocks
+form destinations and API requests. All screenshots in the tour come from
+the actual client with fixture data.
+
+Run `node docs/scripts/check-product-site.mjs` with the Playwright setup
+below. It serves the site through intercepted requests under `/AnchorDesk/`
+with no external dependencies at runtime. Set `ANCHORDESK_CAPTURE_OUT` for
+desktop and phone evidence. CI includes these files in the screenshot artifact.
+
+To refresh the tour, run the desktop capture and the Galaxy profile of
+the mobile capture. Copy the curated `mobile-galaxy-*.jpg` files into
+`docs/assets/screenshots/` as `anchordesk-mobile-*.jpg` for `board`, `ticket`,
+`time-day`, `reports` and `portal-ticket`. Rename `device-inventory-detail`
+to `device` when copying. Keep the ticket sample aligned with the client
+when its controls or shortcuts change.
 
 ## Regenerating the screenshots
 
