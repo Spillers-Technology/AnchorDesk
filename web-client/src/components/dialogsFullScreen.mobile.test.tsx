@@ -103,7 +103,6 @@ describe("dialogs at phone width", () => {
       <TicketDialog
         open
         ticket={ticket}
-        notes={[]}
         currentUser={{ canWrite: false }}
         onClose={noop}
       />

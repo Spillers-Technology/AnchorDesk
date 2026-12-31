@@ -29,6 +29,7 @@ function dueLabel(iso: string): string {
 }
 
 interface Props {
+  canWrite?: boolean;
   ticketId: number;
   /** Bump to force a reload (e.g. the dialog received a live ticket.updated). */
   refreshKey?: number;
@@ -39,7 +40,7 @@ interface Props {
  * with attribution, and give any item its own independent deadline. Item
  * deadlines never feed the ticket's SLA/manual clocks.
  */
-export default function ChecklistSection({ ticketId, refreshKey = 0 }: Props) {
+export default function ChecklistSection({ ticketId, refreshKey = 0, canWrite = true }: Props) {
   const [items, setItems] = useState<api.ChecklistItem[]>([]);
   const [templates, setTemplates] = useState<api.ChecklistTemplate[]>([]);
   const [templateId, setTemplateId] = useState<number | "">("");
@@ -54,8 +55,8 @@ export default function ChecklistSection({ ticketId, refreshKey = 0 }: Props) {
 
   useEffect(() => {
     reload();
-    api.listChecklistTemplates().then(setTemplates).catch(() => setTemplates([]));
-  }, [reload, refreshKey]);
+    if (canWrite) api.listChecklistTemplates().then(setTemplates).catch(() => setTemplates([]));
+  }, [reload, refreshKey, canWrite]);
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -78,21 +79,21 @@ export default function ChecklistSection({ ticketId, refreshKey = 0 }: Props) {
   return (
     <Box sx={{ mb: 2 }}>
       <Stack
-        direction={{ xs: "column", sm: "row" }}
+        direction="column"
         spacing={1}
-        sx={{ alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between", mb: 1 }}
+        sx={{ alignItems: "stretch", justifyContent: "space-between", mb: 1 }}
       >
         <Typography variant="subtitle2" sx={{ color: "text.secondary" }}>
           Checklist{items.length > 0 ? ` — ${doneCount} of ${items.length}` : ""}
         </Typography>
-        {templates.length > 0 && (
+        {canWrite && templates.length > 0 && (
           <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
             <TextField
               select
               size="small"
               value={templateId}
               onChange={(e) => setTemplateId(e.target.value === "" ? "" : Number(e.target.value))}
-              sx={{ minWidth: 180 }}
+              sx={{ flex: 1, minWidth: 0 }}
               label="Template"
             >
               {templates.map((t) => (
@@ -129,7 +130,7 @@ export default function ChecklistSection({ ticketId, refreshKey = 0 }: Props) {
               <Checkbox
                 size="small"
                 checked={item.done}
-                disabled={busy}
+                disabled={busy || !canWrite}
                 onChange={(e) => act(() => api.updateChecklistItem(ticketId, item.id, { done: e.target.checked }))}
                 slotProps={{ input: { "aria-label": `Mark "${item.text}" ${item.done ? "not done" : "done"}` } }}
               />
@@ -177,11 +178,11 @@ export default function ChecklistSection({ ticketId, refreshKey = 0 }: Props) {
                   label={dueLabel(item.dueAt)}
                   color={overdue ? "error" : "default"}
                   variant={overdue ? "filled" : "outlined"}
-                  onClick={() => setDueEditor({ id: item.id, value: toLocalInput(item.dueAt!) })}
+                  onClick={canWrite ? () => setDueEditor({ id: item.id, value: toLocalInput(item.dueAt!) }) : undefined}
                   sx={{ mx: 0.5 }}
                 />
               ) : (
-                !item.done && (
+                canWrite && !item.done && (
                   <Tooltip title="Set item deadline">
                     <IconButton size="small" onClick={() => setDueEditor({ id: item.id, value: "" })}>
                       <EventIcon fontSize="small" />
@@ -192,7 +193,7 @@ export default function ChecklistSection({ ticketId, refreshKey = 0 }: Props) {
               <IconButton
                 size="small"
                 aria-label={`Delete "${item.text}"`}
-                disabled={busy}
+                disabled={busy || !canWrite}
                 onClick={() => act(() => api.deleteChecklistItem(ticketId, item.id))}
               >
                 <DeleteIcon fontSize="small" />
@@ -202,7 +203,7 @@ export default function ChecklistSection({ ticketId, refreshKey = 0 }: Props) {
         })}
       </Stack>
 
-      <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
+      {canWrite && <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
         <TextField
           size="small"
           fullWidth
@@ -228,7 +229,7 @@ export default function ChecklistSection({ ticketId, refreshKey = 0 }: Props) {
         >
           Add
         </Button>
-      </Stack>
+      </Stack>}
     </Box>
   );
 }

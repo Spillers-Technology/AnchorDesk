@@ -283,6 +283,12 @@ export async function pollMailbox(mb: Mailbox): Promise<PollResult> {
     logger: false,
   });
 
+  // A socket failure can emit "error" outside the awaited command's promise,
+  // including during teardown. Keep the listener for the client's lifetime.
+  // Let the poll own cursor updates and report any in-flight disconnect once.
+  let connectionError: Error | undefined;
+  client.on('error', (error: Error) => { connectionError ??= error; });
+
   let highest = mb.lastUid ?? 0;
   try {
     await client.connect();
@@ -306,6 +312,7 @@ export async function pollMailbox(mb: Mailbox): Promise<PollResult> {
       lock.release();
     }
     await client.logout();
+    if (connectionError) throw connectionError;
     await mailboxRepo.recordPoll(mb.id, highest, null);
   } catch (err) {
     result.error = describeImapError(err);

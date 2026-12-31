@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.15.0 — 2026-12-31 — Ticket workspace
+
+- Edit the title in place. Keep the activity timeline and common actions in view while managing details, hierarchy and checklist items.
+- Keep note and time drafts while switching tools. Warn before leaving unsaved work, preserve failed entries and confirm file and time deletion.
+- Show recent activity first with type filters, note visibility and revision history. Refresh time totals and entries from the same timeline.
+- Link existing child tickets from a parent. The one-level hierarchy and existing permissions still apply. No migrations.
+- Handle IMAP disconnect events during mailbox polling so a lost connection cannot bring down ticket operations.
+
 ## 2.14.2 — 2026-12-19 — Streamable HTTP for MCP
 
 - Add authenticated Streamable HTTP at `/mcp/http` with endpoint-specific OAuth discovery. Existing SSE clients continue to use `/mcp/sse`. Both transports enforce the same tool permissions. No migrations.

@@ -291,7 +291,7 @@ async function captureDevice(browser, device) {
       await page.getByText("Sync with ConnectWise stopped", { exact: true }).waitFor({ state: "hidden", timeout: 5_000 });
     }
 
-    if (view("ticket") || view("composer") || view("ticket-history")) {
+    if (["ticket", "composer", "ticket-history", "ticket-note", "ticket-time", "ticket-files", "ticket-details", "ticket-checklist", "ticket-title"].some(view)) {
       // On phone viewports scrollIntoViewIfNeeded can park the card under the
       // fixed AppBar, which makes a real click fail actionability. Center it
       // and dispatch the click on the card itself.
@@ -301,6 +301,26 @@ async function captureDevice(browser, device) {
       await page.locator('[role="dialog"]').first().waitFor({ timeout: 20_000 });
       await page.waitForTimeout(500);
       if (view("ticket")) await shoot(page, device, "ticket");
+
+      if (view("ticket-title")) {
+        await page.getByRole("button", { name: "Edit title" }).click();
+        await shoot(page, device, "ticket-title");
+        await page.getByRole("button", { name: "Cancel title edit" }).click();
+      }
+      for (const [shot, name] of [["ticket-note", "Add note"], ["ticket-time", "Log time"], ["ticket-files", "Files"]]) {
+        if (!view(shot)) continue;
+        await page.getByRole("button", { name, exact: true }).click();
+        await page.getByRole("button", { name: "Collapse panel" }).waitFor();
+        if (shot === "ticket-note") await page.locator(".ProseMirror").first().waitFor();
+        await shoot(page, device, shot);
+        await page.getByRole("button", { name: "Collapse panel" }).click();
+      }
+      for (const [shot, name] of [["ticket-details", "Details"], ["ticket-checklist", "Checklist"]]) {
+        if (!view(shot)) continue;
+        await page.getByRole("tab", { name, exact: true }).click();
+        await shoot(page, device, shot);
+        await page.getByRole("tab", { name: "Activity", exact: true }).click();
+      }
 
       if (view("ticket-history")) {
         const historyButton = page.getByRole("button", { name: "Show revision history" });
@@ -330,6 +350,7 @@ async function captureDevice(browser, device) {
       await page.waitForTimeout(200);
       await mergeSource.dispatchEvent("click");
       await page.getByRole("dialog").first().waitFor({ timeout: 20_000 });
+      await page.getByRole("tab", { name: /^Hierarchy/ }).click();
       await page.getByRole("button", { name: "Merge", exact: true }).click();
       await page.getByRole("heading", { name: "Merge ticket #10485" }).waitFor({ timeout: 20_000 });
 
@@ -358,6 +379,7 @@ async function captureDevice(browser, device) {
       await parentTicket.evaluate((el) => el.scrollIntoView({ block: "center" }));
       await page.waitForTimeout(200);
       await parentTicket.dispatchEvent("click");
+      await page.getByRole("tab", { name: /^Hierarchy/ }).click();
       await page.getByText("Ticket hierarchy", { exact: true }).waitFor({ timeout: 20_000 });
       await page.getByText("1 of 2 done", { exact: true }).waitFor({ timeout: 20_000 });
       await page.getByText("#10489 · Restore ERP database replica", { exact: true }).waitFor({ timeout: 20_000 });
@@ -375,6 +397,7 @@ async function captureDevice(browser, device) {
 
     if (view("child-rollup")) {
       await page.getByText("ERP outage coordination", { exact: true }).first().dispatchEvent("click");
+      await page.getByRole("tab", { name: /^Hierarchy/ }).click();
       await page.getByRole("button", { name: "View child rollup" }).click();
       await page.getByText("4 of 6 items checked", { exact: true }).waitFor({ timeout: 20_000 });
       await page.evaluate(() => window.scrollTo(0, 0));

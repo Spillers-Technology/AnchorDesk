@@ -44,7 +44,7 @@ import TicketDialog from "./components/TicketDialog";
 import TicketTable from "./components/TicketTable";
 import KanbanBoard from "./components/KanbanBoard";
 import CreateTicketDialog from "./components/CreateTicketDialog";
-import { Ticket, Company, Note } from "./interfaces";
+import { Ticket, Company } from "./interfaces";
 import * as api from "./api/client";
 import { subscribeRealtime } from "./api/realtime";
 import { useAuth } from "./auth/AuthContext";
@@ -108,26 +108,6 @@ function mapDbTicket(t: Record<string, unknown>): Ticket & { localId: number } {
   };
 }
 
-function mapDbNote(n: Record<string, unknown>): Note {
-  return {
-    id: String(n.id),
-    dateCreated: String(n.createdAt ?? ""),
-    text: String(n.content ?? ""),
-    authorId: String(n.authorId ?? ""),
-    authorName: String(n.author ?? ""),
-    type: n.noteType === "time_entry" ? "timeEntry" : n.noteType === "email" ? "email" : "note",
-    timeStart: n.timeStart ? String(n.timeStart) : undefined,
-    timeStop: n.timeStop ? String(n.timeStop) : undefined,
-    minutes: n.minutes != null ? Number(n.minutes) : undefined,
-    direction: n.direction ? (String(n.direction) as "inbound" | "outbound") : undefined,
-    html: n.htmlContent ? String(n.htmlContent) : undefined,
-    emailFrom: n.emailFrom ? String(n.emailFrom) : undefined,
-    emailTo: n.emailTo ? String(n.emailTo) : undefined,
-    emailCc: n.emailCc ? String(n.emailCc) : undefined,
-    subject: n.subject ? String(n.subject) : undefined,
-  };
-}
-
 // Per-view page sizes. Cards/table page modestly; kanban is bounded (a board
 // over thousands of cards isn't meaningful — narrow with search/filters).
 const PAGE_SIZE: Record<string, number> = { cards: 24, table: 50, kanban: 200 };
@@ -170,7 +150,8 @@ function App() {
   const [filters, setFilters] = useState<TicketFilterCriteria>({});
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
-  const [ticketNotes, setTicketNotes] = useState<Note[]>([]);
+  const navigationRequest = useRef(0);
+
   const [viewMode, setViewMode] = useState<"cards" | "table" | "kanban" | "admin" | "network" | "companies" | "myday" | "knowledge" | "reports" | "projects">(
     () => (new URLSearchParams(window.location.search).has("admin") ? "admin" : "kanban")
   );
@@ -253,39 +234,27 @@ function App() {
     }
   }, [page, pageSize, debouncedSearch, filters]);
 
-  const fetchTicketNotes = async (ticketId: number): Promise<Note[]> => {
-    try {
-      const data = await api.listNotes(ticketId);
-      return (data as Record<string, unknown>[]).map(mapDbNote);
-    } catch (err) {
-      console.error("Error fetching notes:", err);
-      return [];
-    }
-  };
-
-  const handleTicketClick = async (ticket: Ticket) => {
+  const handleTicketClick = (ticket: Ticket) => {
+    navigationRequest.current += 1;
     setSelectedTicket(ticket);
     setTicketDialogOpen(true);
-    if (ticket.localId != null) {
-      const notes = await fetchTicketNotes(ticket.localId);
-      setTicketNotes(notes);
-    }
   };
 
   const openTicketById = async (id: number) => {
+    const request = ++navigationRequest.current;
     try {
       const t = await api.getTicket(id);
-      handleTicketClick(mapDbTicket(t as Record<string, unknown>));
+      if (request === navigationRequest.current) handleTicketClick(mapDbTicket(t as Record<string, unknown>));
     } catch (err) {
-      console.error("open ticket failed", err);
+      if (request === navigationRequest.current) setToast({ message: `Couldn’t open ticket. ${(err as Error).message}`, severity: "error" });
     }
   };
 
   const handleTicketDialogClose = () => {
+    navigationRequest.current += 1;
     if (viewMode === "projects") setRollupRevision((n) => n + 1);
     setTicketDialogOpen(false);
     setSelectedTicket(null);
-    setTicketNotes([]);
   };
 
   const handleStatusChange = async (ticketId: number, newStatus: string) => {
@@ -550,9 +519,6 @@ function App() {
   // stable while still calling the latest fetchers.
   const fetchTicketsRef = useRef(fetchTickets);
   useEffect(() => { fetchTicketsRef.current = fetchTickets; }, [fetchTickets]);
-  const selectedRef = useRef(selectedTicket);
-  useEffect(() => { selectedRef.current = selectedTicket; }, [selectedTicket]);
-
   useEffect(() => {
     if (!user || user.hostedWorkspace) return;
     let pending: ReturnType<typeof setTimeout> | null = null;
@@ -564,13 +530,7 @@ function App() {
       }, 400);
     };
     const unsub = subscribeRealtime((event) => {
-      if (event.type === "note.added") {
-        const sel = selectedRef.current;
-        if (sel?.localId === event.ticketId) {
-          fetchTicketNotes(event.ticketId).then(setTicketNotes).catch(() => {});
-        }
-        refetchSoon();
-      } else if (event.type.startsWith("ticket.")) {
+      if (event.type === "note.added" || event.type.startsWith("ticket.")) {
         refetchSoon();
       }
     });
@@ -895,16 +855,12 @@ function App() {
           projects={projects}
           open={ticketDialogOpen}
           onClose={handleTicketDialogClose}
-          notes={ticketNotes}
           currentUser={currentUser}
           onOpenTicket={openTicketById}
           onOpenRollup={(parentId) => {
             handleTicketDialogClose();
             setRollupParent(parentId);
             setViewMode("projects");
-          }}
-          onNotesChanged={async () => {
-            if (selectedTicket?.localId != null) setTicketNotes(await fetchTicketNotes(selectedTicket.localId));
           }}
           onUpdated={(field) => {
             fetchTickets();

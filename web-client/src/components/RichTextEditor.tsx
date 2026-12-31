@@ -20,6 +20,7 @@ interface RichTextEditorProps {
   value: string;
   onChange: (html: string) => void;
   minHeight?: number;
+  autoFocus?: boolean;
   /** When set, pasted/dropped images are uploaded via this handler and inserted
    *  by the returned URL (e.g. an attachment download URL). */
   onImageUpload?: (file: File) => Promise<string>;
@@ -109,7 +110,7 @@ function Toolbar({
   );
 }
 
-const RichTextEditor: React.FC<RichTextEditorProps> = ({ value, onChange, minHeight = 180, onImageUpload, allowSource = true }) => {
+const RichTextEditor: React.FC<RichTextEditorProps> = ({ value, onChange, minHeight = 180, autoFocus = false, onImageUpload, allowSource = true }) => {
   const editorRef = useRef<Editor | null>(null);
   const [mode, setMode] = useState<EditorMode>("visual");
 
@@ -130,6 +131,7 @@ const RichTextEditor: React.FC<RichTextEditorProps> = ({ value, onChange, minHei
       Image.configure({ inline: false, HTMLAttributes: { loading: "lazy" } }),
     ],
     content: value,
+    autofocus: autoFocus ? "end" : false,
     // React 18: don't render the editor during the initial render pass.
     immediatelyRender: false,
     onUpdate: ({ editor }) => onChange(editor.getHTML()),
