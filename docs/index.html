@@ -1,483 +1,25 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>AnchorDesk - the ticketing system that syncs with your whole stack</title>
-<meta name="description" content="AnchorDesk is a modern, self-hosted ticketing system for MSPs and IT teams. Reviewable customer self-service, two-way ConnectWise and Jira sync, multi-RMM device context, email-to-ticket, SLA automation, and AI-agent access — with your data in your PostgreSQL." />
-<meta name="theme-color" content="#4f46e5" />
-
-<meta property="og:type" content="website" />
-<meta property="og:title" content="AnchorDesk - the ticketing system that syncs with your whole stack" />
-<meta property="og:description" content="A modern, self-hosted service desk with customer self-service you control, two-way PSA sync, multi-RMM device context, email-to-ticket, SLA automation, and AI-agent access. Free and open source." />
-<meta property="og:url" content="https://spillerstech.us/AnchorDesk/" />
-<meta property="og:image" content="https://spillerstech.us/AnchorDesk/assets/screenshots/anchordesk-board.jpg" />
-
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Roboto+Mono:wght@400;500&amp;display=swap" rel="stylesheet" />
-<link rel="icon" type="image/png" href="anchordesk-favicon.png" />
-
-<style>
-  :root {
-    --ink: #17202a;
-    --muted: #607084;
-    --canvas: #f7f8fb;
-    --surface: #ffffff;
-    --surface-2: #eef2f7;
-    --line: #dfe5ee;
-    --primary: #4f46e5;
-    --primary-dark: #312e81;
-    --sky: #0ea5e9;
-    --green: #16a34a;
-    --shadow: 0 18px 45px rgba(23, 32, 42, 0.16);
-    --maxw: 1180px;
-  }
-
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body {
-    margin: 0;
-    font-family: "Inter", system-ui, -apple-system, Segoe UI, sans-serif;
-    color: var(--ink);
-    background: var(--canvas);
-    line-height: 1.55;
-    -webkit-font-smoothing: antialiased;
-  }
-  a { color: var(--primary); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  img { max-width: 100%; display: block; }
-  code, .mono { font-family: "Roboto Mono", ui-monospace, SFMono-Regular, Consolas, monospace; }
-  .wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 24px; }
-
-  header {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    background: rgba(255, 255, 255, 0.88);
-    backdrop-filter: blur(14px);
-    border-bottom: 1px solid var(--line);
-  }
-  .topbar {
-    height: 62px;
-    display: flex;
-    align-items: center;
-    gap: 16px;
-  }
-  .brand {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    color: var(--ink);
-    font-weight: 800;
-  }
-  .brand svg { width: 30px; height: 30px; flex: 0 0 auto; }
-  .nav {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .nav a {
-    color: #344154;
-    font-size: 0.94rem;
-    font-weight: 600;
-    padding: 8px 10px;
-    border-radius: 8px;
-  }
-  .nav a:hover {
-    background: var(--surface-2);
-    text-decoration: none;
-  }
-  .nav .nav-cta {
-    color: #fff;
-    background: var(--primary);
-    margin-left: 6px;
-  }
-  .nav .nav-cta:hover { background: var(--primary-dark); }
-
-  .hero {
-    position: relative;
-    min-height: 78vh;
-    display: grid;
-    align-items: center;
-    overflow: hidden;
-    color: #fff;
-    background: #111827;
-  }
-  .hero::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background-image:
-      linear-gradient(90deg, rgba(8, 13, 24, 0.92) 0%, rgba(8, 13, 24, 0.72) 43%, rgba(8, 13, 24, 0.18) 100%),
-      url("assets/screenshots/anchordesk-board.jpg");
-    background-size: cover;
-    background-position: center top;
-    transform: scale(1.02);
-    animation: heroPan 18s ease-in-out infinite alternate;
-  }
-  .hero::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 120px;
-    background: linear-gradient(180deg, rgba(247, 248, 251, 0), var(--canvas));
-  }
-  .hero-content {
-    position: relative;
-    z-index: 1;
-    max-width: 760px;
-    padding: 86px 0 112px;
-  }
-  .release {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    color: #dbeafe;
-    border: 1px solid rgba(219, 234, 254, 0.36);
-    background: rgba(15, 23, 42, 0.46);
-    border-radius: 8px;
-    padding: 7px 10px;
-    font-weight: 700;
-    font-size: 0.88rem;
-  }
-  .release span {
-    width: 9px;
-    height: 9px;
-    border-radius: 999px;
-    background: var(--green);
-    box-shadow: 0 0 0 5px rgba(22, 163, 74, 0.22);
-  }
-  .hero h1 {
-    margin: 22px 0 16px;
-    font-size: 3.6rem;
-    line-height: 1.06;
-    font-weight: 800;
-  }
-  .hero .lead {
-    max-width: 660px;
-    margin: 0;
-    color: #e5edf7;
-    font-size: 1.24rem;
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin-top: 30px;
-  }
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 42px;
-    padding: 10px 16px;
-    border-radius: 8px;
-    border: 1px solid transparent;
-    font-weight: 700;
-  }
-  .btn.primary { background: var(--primary); color: #fff; }
-  .btn.primary:hover { background: var(--primary-dark); text-decoration: none; }
-  .btn.secondary {
-    color: #fff;
-    border-color: rgba(255, 255, 255, 0.46);
-    background: rgba(255, 255, 255, 0.08);
-  }
-  .btn.secondary:hover { background: rgba(255, 255, 255, 0.16); text-decoration: none; }
-  .hero-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 30px;
-  }
-  .hero-meta span {
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    background: rgba(15, 23, 42, 0.38);
-    color: #e5edf7;
-    border-radius: 8px;
-    padding: 6px 9px;
-    font-size: 0.9rem;
-    font-weight: 600;
-  }
-
-  section { padding: 82px 0; }
-  .band { background: #fff; }
-  .section-head {
-    max-width: 760px;
-    margin-bottom: 34px;
-  }
-  .kicker {
-    color: var(--primary);
-    font-size: 0.82rem;
-    font-weight: 800;
-    margin-bottom: 8px;
-  }
-  h2 {
-    margin: 0;
-    font-size: 2.35rem;
-    line-height: 1.12;
-  }
-  .section-head p {
-    color: var(--muted);
-    font-size: 1.05rem;
-    margin: 12px 0 0;
-  }
-
-  .logo-strip {
-    padding: 34px 0;
-    background: #fff;
-    border-bottom: 1px solid var(--line);
-  }
-  .logo-strip .wrap {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 10px 14px;
-  }
-  .logo-strip .label {
-    width: 100%;
-    text-align: center;
-    color: var(--muted);
-    font-size: 0.82rem;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    margin-bottom: 6px;
-  }
-  .logo-chip {
-    border: 1px solid var(--line);
-    background: var(--canvas);
-    border-radius: 999px;
-    padding: 8px 16px;
-    font-weight: 700;
-    font-size: 0.95rem;
-    color: #344154;
-  }
-
-  .pillars {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 18px;
-  }
-  .pillar {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 26px 24px;
-    box-shadow: 0 8px 20px rgba(23, 32, 42, 0.06);
-  }
-  .pillar .icon {
-    width: 44px;
-    height: 44px;
-    display: grid;
-    place-items: center;
-    border-radius: 10px;
-    background: var(--surface-2);
-    font-size: 1.4rem;
-    margin-bottom: 16px;
-  }
-  .pillar h3 {
-    margin: 0 0 10px;
-    font-size: 1.28rem;
-  }
-  .pillar p {
-    color: var(--muted);
-    margin: 0;
-    font-size: 0.98rem;
-  }
-
-  .shots {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 22px;
-    align-items: start;
-  }
-  .shot {
-    margin: 0;
-    background: #fff;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    overflow: hidden;
-    box-shadow: 0 10px 26px rgba(23, 32, 42, 0.08);
-  }
-  .shot.wide { grid-column: 1 / -1; }
-  .shot.phone img {
-    width: auto;
-    max-width: 100%;
-    max-height: 420px;
-    aspect-ratio: 824 / 1830;
-    object-fit: contain;
-    object-position: top center;
-    margin: 0 auto;
-    display: block;
-    background: var(--surface-2);
-  }
-  .shot img {
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    object-fit: cover;
-    object-position: top left;
-    background: var(--surface-2);
-  }
-  .shot figcaption {
-    padding: 14px 16px 16px;
-  }
-  .shot figcaption strong {
-    display: block;
-    margin-bottom: 4px;
-  }
-  .shot figcaption span {
-    color: var(--muted);
-    font-size: 0.94rem;
-  }
-
-  .quick {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 28px;
-    align-items: center;
-  }
-  .quick-points {
-    display: grid;
-    gap: 12px;
-  }
-  .point {
-    display: grid;
-    grid-template-columns: 34px 1fr;
-    gap: 12px;
-    align-items: start;
-    padding: 15px;
-    border: 1px solid var(--line);
-    background: #fff;
-    border-radius: 8px;
-  }
-  .point .num {
-    width: 34px;
-    height: 34px;
-    border-radius: 8px;
-    background: var(--surface-2);
-    display: grid;
-    place-items: center;
-    color: var(--primary);
-    font-weight: 800;
-  }
-  .point strong { display: block; margin-bottom: 3px; }
-  .point p { margin: 0; color: var(--muted); font-size: 0.94rem; }
-  .codecard {
-    background: #111827;
-    border-radius: 8px;
-    overflow: hidden;
-    box-shadow: var(--shadow);
-  }
-  .codebar {
-    height: 42px;
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 0 14px;
-    background: #0b1020;
-  }
-  .codebar span {
-    width: 11px;
-    height: 11px;
-    border-radius: 999px;
-    background: #475569;
-  }
-  .codebar span:nth-child(1) { background: #ef4444; }
-  .codebar span:nth-child(2) { background: #f59e0b; }
-  .codebar span:nth-child(3) { background: #22c55e; }
-  pre {
-    margin: 0;
-    padding: 20px;
-    overflow: auto;
-    color: #e5edf7;
-    font-size: 0.92rem;
-    line-height: 1.7;
-  }
-  pre .c { color: #94a3b8; }
-
-  .pricing-note {
-    margin: 18px 0 0;
-    color: var(--muted);
-    font-size: .95rem;
-  }
-  .cta-band {
-    background: #111827;
-    color: #fff;
-    border-radius: 8px;
-    padding: 34px;
-    display: flex;
-    gap: 24px;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .cta-band h2 { font-size: 2rem; }
-  .cta-band p { color: #cbd5e1; margin: 8px 0 0; }
-
-  footer {
-    border-top: 1px solid var(--line);
-    background: #fff;
-    padding: 28px 0;
-    color: var(--muted);
-  }
-  footer .wrap {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    flex-wrap: wrap;
-  }
-  footer nav {
-    margin-left: auto;
-    display: flex;
-    gap: 16px;
-    flex-wrap: wrap;
-  }
-
-  @keyframes heroPan {
-    from { background-position: center top; }
-    to { background-position: center 18%; }
-  }
-
-  @media (max-width: 980px) {
-    .nav a:not(.nav-cta) { display: none; }
-    .hero h1 { font-size: 2.8rem; }
-    .pillars { grid-template-columns: 1fr; }
-    .shots,
-    .quick { grid-template-columns: 1fr; }
-  }
-  @media (max-width: 640px) {
-    .wrap { padding: 0 18px; }
-    .hero { min-height: 74vh; }
-    .hero::before {
-      background-image:
-        linear-gradient(180deg, rgba(8, 13, 24, 0.94) 0%, rgba(8, 13, 24, 0.72) 62%, rgba(8, 13, 24, 0.2) 100%),
-        url("assets/screenshots/anchordesk-board.jpg");
-      background-position: 38% top;
-    }
-    .hero-content { padding: 42px 0 56px; }
-    .hero h1 { font-size: 2.1rem; }
-    .hero .lead { font-size: 1.05rem; }
-    .hero-meta { display: none; }
-    section { padding: 62px 0; }
-    h2 { font-size: 1.85rem; }
-    .cta-band { display: block; padding: 24px; }
-    .cta-band .actions { margin-top: 20px; }
-    footer nav { margin-left: 0; width: 100%; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
-    *, *::before, *::after {
-      animation-duration: 0.001ms !important;
-      animation-iteration-count: 1 !important;
-      scroll-behavior: auto !important;
-    }
-  }
-</style>
-<link rel="stylesheet" href="assets/lightbox.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AnchorDesk — Open source, self-hosted help desk for IT teams and MSPs</title>
+  <meta name="description" content="Try an AnchorDesk ticket. Follow customer email, add internal notes, check devices and log time from a self-hosted help desk for MSPs and IT teams.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="canonical" href="https://spillerstech.us/AnchorDesk/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="AnchorDesk — From first email to final fix">
+  <meta property="og:description" content="Work a sample ticket, then explore the Kanban board, device inventory, time calendar and customer portal. Free to self-host.">
+  <meta property="og:url" content="https://spillerstech.us/AnchorDesk/">
+  <meta property="og:image" content="https://spillerstech.us/AnchorDesk/assets/screenshots/anchordesk-ticket-modal.jpg">
+  <meta property="og:image:alt" content="An AnchorDesk ticket with activity, quick actions and editable details.">
+  <link rel="icon" type="image/png" href="anchordesk-favicon.png">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/lightbox.css">
+  <link rel="stylesheet" href="assets/product.css">
+  <script defer src="assets/product.js"></script>
+  <script defer src="assets/lightbox.js"></script>
 <!-- OpenReplay Tracking Code (replay.spillerstech.us) -->
 <script>
   var initOpts = {
@@ -506,265 +48,195 @@
   OpenReplay.setMetadata("project", "AnchorDesk");
 </script>
 </head>
-<body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="logo" viewBox="0 0 24 24">
-    <rect width="24" height="24" rx="5" fill="#4f46e5"/>
-    <path d="M12 5v14M6 9a6 6 0 0 1 12 0c0 4-3 6-6 9-3-3-6-5-6-9z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
-  </symbol>
+<body id="top">
+<svg class="symbols" aria-hidden="true" width="0" height="0">
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+  <symbol id="cursor" viewBox="0 0 24 24"><path d="m8 8 13 5-6 2-2 6zM5 5 3 3m7 1V1M4 10H1m15-5 2-2M5 16l-2 2"/></symbol>
+  <symbol id="github" viewBox="0 0 24 24"><path d="M8.5 21v-3.5c-4.8 1.4-4-2.4-6.2-2.4M15.5 21v-3.2c0-1-.3-1.7-.8-2.2 3.4-.4 6.3-1.7 6.3-6a5 5 0 0 0-1.4-3.5c.1-.5.6-2.2-.2-4.1 0 0-1.3-.4-4.2 1.5a15 15 0 0 0-6.4 0C5.9 1.6 4.6 2 4.6 2c-.8 1.9-.3 3.6-.2 4.1A5 5 0 0 0 3 9.6c0 4.3 2.9 5.6 6.3 6-.5.5-.8 1.2-.8 2.2"/></symbol>
+  <symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-4 0h8"/></symbol>
+  <symbol id="phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 6C9 4 5 4 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
 </svg>
-
+<a class="skip" href="#why">Skip to content</a>
 <header>
-  <div class="wrap topbar">
-    <a class="brand" href="#top" aria-label="AnchorDesk home"><svg><use href="#logo"/></svg> AnchorDesk</a>
-    <nav class="nav" aria-label="Primary">
-      <a href="#why">Why AnchorDesk</a>
-      <a href="#portal">Portal</a>
-      <a href="#views">Screenshots</a>
-      <a href="#quickstart">Get started</a>
-      <a href="documentation.html">Documentation</a>
+  <div class="wrap bar">
+    <a class="brand" href="#top"><img src="anchordesk-favicon.png" width="36" height="36" alt="">AnchorDesk</a>
+    <nav aria-label="Main navigation">
+      <a href="#views">Product tour</a>
+      <a href="#portal">Customer portal</a>
       <a href="#pricing">Pricing</a>
-      <a class="nav-cta" href="https://github.com/Spillers-Technology/AnchorDesk" target="_blank" rel="noopener">GitHub</a>
+      <a href="documentation.html">Docs</a>
     </nav>
+    <div class="actions">
+      <a class="github" href="https://github.com/Spillers-Technology/AnchorDesk" aria-label="AnchorDesk on GitHub"><svg><use href="#github"/></svg><span>GitHub</span></a>
+      <a class="button primary" href="#quickstart">Get started <svg><use href="#arrow"/></svg></a>
+    </div>
   </div>
 </header>
 
-<main id="top">
-  <section class="hero" aria-labelledby="hero-title">
-    <div class="wrap">
-      <div class="hero-content">
-        <div class="release"><span></span> Free &amp; open source &middot; MIT &middot; v2.10.0 now shipping</div>
-        <h1 id="hero-title">The ticketing system that syncs with your whole stack.</h1>
-        <p class="lead">AnchorDesk is a modern, self-hosted service desk built for MSPs and IT teams. Two-way ticket sync with the PSAs you already use, device context from every RMM you run, email that becomes tickets, and customer self-service you control — while your data stays on your hardware.</p>
+<main id="why">
+  <section class="hero" aria-labelledby="headline">
+    <svg class="currents" viewBox="0 0 1600 300" preserveAspectRatio="none" aria-hidden="true">
+      <path id="wave" d="M-20 98C235 265 393 304 744 148S1340 304 1620 16"/>
+      <use href="#wave" y="8"/><use href="#wave" y="16"/><use href="#wave" y="24"/><use href="#wave" y="32"/>
+      <use href="#wave" y="40"/><use href="#wave" y="48"/><use href="#wave" y="56"/><use href="#wave" y="64"/>
+      <use href="#wave" y="72"/><use href="#wave" y="80"/><use href="#wave" y="88"/><use href="#wave" y="96"/>
+    </svg>
+    <div class="wrap split">
+      <div class="intro">
+        <p class="eyebrow">Open source help desk</p>
+        <h1 id="headline">From first email<br><span>to final fix.</span></h1>
+        <p class="lead">AnchorDesk is a self-hosted service desk for MSPs and IT teams. Turn email into tickets and keep every reply, internal note and minute of work together.</p>
         <div class="actions">
-          <a class="btn primary" href="https://github.com/Spillers-Technology/AnchorDesk#quickstart" target="_blank" rel="noopener">Get started free</a>
-          <a class="btn secondary" href="#pricing">Get deployment help</a>
+          <button class="button primary" id="try" hidden><svg><use href="#cursor"/></svg>Try a ticket</button>
+          <a class="button secondary" href="#views">Explore the desk <svg><use href="#arrow"/></svg></a>
         </div>
-        <div class="hero-meta" aria-label="Product highlights">
-          <span>Two-way PSA sync &middot; beta</span>
-          <span>Multi-RMM devices</span>
-          <span>Email-to-ticket</span>
-          <span>Customer portal</span>
-          <span>SLA + automation</span>
-          <span>AI-agent ready</span>
-          <span>Works on your phone</span>
-        </div>
+        <p class="terms">Free to self-host <span>·</span> MIT licensed <span>·</span> Unlimited seats</p>
+      </div>
+      <div class="sample" id="demo">
+        <!-- No allow-same-origin. The containing page, including session replay, cannot read the demo. -->
+        <iframe hidden sandbox="allow-scripts allow-forms" src="assets/ticket.html" title="Interactive sample ticket #10482"></iframe>
+        <div class="hint" hidden><b>Interactive preview</b> Edits stay here and reset on reload.</div>
+        <noscript><a href="assets/screenshots/anchordesk-ticket-modal.jpg"><img src="assets/screenshots/anchordesk-ticket-modal.jpg" alt="Ticket #10482 with its timeline and editable fields."></a></noscript>
       </div>
     </div>
   </section>
 
-  <div class="logo-strip" aria-label="Integrations">
-    <div class="wrap">
-      <div class="label">Plays nice with the tools you already run</div>
-      <span class="logo-chip">ConnectWise Manage</span>
-      <span class="logo-chip">Jira Cloud</span>
-      <span class="logo-chip">Tactical RMM</span>
-      <span class="logo-chip">NinjaOne</span>
-      <span class="logo-chip">Datto RMM</span>
-      <span class="logo-chip">Any IMAP / SMTP mail</span>
-      <span class="logo-chip">S3-compatible storage</span>
-    </div>
-  </div>
-
-  <section id="why">
-    <div class="wrap">
-      <div class="section-head">
-        <div class="kicker">Why AnchorDesk</div>
-        <h2>One desk. Every system. Zero lock-in.</h2>
-        <p>Most helpdesks make you choose: their cloud, their workflow, their price per seat. AnchorDesk anchors everything to a database you own and treats every other system as a plug-in.</p>
-      </div>
-      <div class="pillars">
-        <article class="pillar">
-          <div class="icon">⚓</div>
-          <h3>Own your service desk</h3>
-          <p>Self-hosted on your Docker or Kubernetes, with PostgreSQL as the single source of truth and a full audit trail on every change. MIT-licensed, no per-seat rent, no data hostage situations — export a printable ticket or the whole database whenever you like.</p>
-        </article>
-        <article class="pillar">
-          <div class="icon">🔄</div>
-          <h3>Sync both ways, keep the peace</h3>
-          <p>Tickets flow to and from ConnectWise and Jira with conflict handling a human approves. Devices from Tactical RMM, NinjaOne, and Datto merge into one record per machine, so every ticket knows the hardware behind it — and you can run scripts on it without leaving the ticket. Jira sync is beta, exercised against a live tenant; ConnectWise, NinjaOne, and Datto stay labelled alpha until a real tenant proves them — <a href="documentation.html#integrations">the integration list</a> says exactly which is which.</p>
-        </article>
-        <article class="pillar">
-          <div class="icon">⚡</div>
-          <h3>Move faster with less clicking</h3>
-          <p>Email becomes threaded tickets automatically. SLA clocks, manual deadlines, and automation rules keep promises visible and escalations hands-free. Live updates hit every screen instantly, it all works from a phone, and AI agents connect securely over MCP to work tickets like a technician.</p>
-        </article>
+  <section class="wrap block" id="views" aria-labelledby="tour-title">
+    <div class="heading">
+      <div><p class="eyebrow">Product tour</p><h2 id="tour-title">Follow a ticket through the desk.</h2></div>
+      <div class="switch" role="group" aria-label="Screenshot size" hidden>
+        <button data-size="desktop"><svg><use href="#monitor"/></svg>Desktop</button>
+        <button data-size="mobile"><svg><use href="#phone"/></svg>Mobile</button>
       </div>
     </div>
-  </section>
-
-  <section id="portal" class="band" aria-labelledby="portal-title">
-    <div class="wrap">
-      <div class="section-head">
-        <div class="kicker">Customer portal</div>
-        <h2 id="portal-title">A front door for customers. You still hold the keys.</h2>
-        <p>Give customers one place to submit requests, follow the work, and tell you how support went — inside the same self-hosted AnchorDesk stack you own. You decide when the portal opens, who gets in, what they can see, and whether technicians who opt in can add a name and face to replies.</p>
+    <div class="tour">
+      <div class="steps" role="group" aria-label="Product screens" hidden>
+        <button aria-controls="board"><span>01</span>Kanban board<svg><use href="#arrow"/></svg></button>
+        <button aria-controls="ticket-modal"><span>02</span>Ticket workspace<svg><use href="#arrow"/></svg></button>
+        <button aria-controls="device"><span>03</span>Device inventory<svg><use href="#arrow"/></svg></button>
+        <button aria-controls="my-day"><span>04</span>Time calendar<svg><use href="#arrow"/></svg></button>
+        <button aria-controls="reports"><span>05</span>Reports<svg><use href="#arrow"/></svg></button>
       </div>
-      <div class="pillars">
-        <article class="pillar">
-          <div class="icon" aria-hidden="true">🛡️</div>
-          <h3>Customers ask. An admin approves.</h3>
-          <p>Customers can request access themselves, but registration never opens the door on its own. Administrators review each request and choose whether to approve or reject it; a matching email never grants access by itself, a company-domain match is only a review hint, and the portal is off by default.</p>
-        </article>
-        <article class="pillar">
-          <div class="icon" aria-hidden="true">👥</div>
-          <h3>The right view, with a human voice</h3>
-          <p>Customers see their own tickets by default. Company-wide visibility is a deliberate admin choice and begins when their access takes effect; their own older requests stay visible. Replies remain “Support” by default. A name appears only when you enable named identities and the technician separately opts in; a photo appears only if they add one.</p>
-        </article>
-        <article class="pillar">
-          <div class="icon" aria-hidden="true">📊</div>
-          <h3>End with a signal, not a guess</h3>
-          <p>When customer feedback is enabled, customers can rate the support they received — positive, neutral, or negative, with an optional comment. Separately, you can let them mark a ticket they can access as solved. Their feedback cannot be edited or deleted. The Reports view tracks customer satisfaction company by company for the date range you choose.</p>
-        </article>
+      <div class="chooser" hidden>
+        <select aria-label="Product screen">
+          <option value="0">01 &nbsp; Kanban board</option>
+          <option value="1">02 &nbsp; Ticket workspace</option>
+          <option value="2">03 &nbsp; Device inventory</option>
+          <option value="3">04 &nbsp; Time calendar</option>
+          <option value="4">05 &nbsp; Reports</option>
+        </select>
+        <button aria-label="Previous screen"><svg><use href="#arrow"/></svg></button>
+        <button aria-label="Next screen"><svg><use href="#arrow"/></svg></button>
       </div>
+      <div class="screens" aria-live="polite">
+        <figure id="board">
+          <figcaption><h3>Pick up the VPN issue</h3><p>Check who’s on it and how long you have. Move the card as work progresses or save a filtered view for the next shift.</p></figcaption>
+          <a data-lightbox href="assets/screenshots/anchordesk-board.jpg">
+            <picture>
+              <source media="(max-width: 600px)" srcset="assets/screenshots/anchordesk-mobile-board.jpg">
+              <img loading="lazy" width="1440" height="960" src="assets/screenshots/anchordesk-board.jpg" alt="The support queue with ticket #10482 in progress and deadlines on each card.">
+            </picture>
+          </a>
+        </figure>
+        <figure id="ticket-modal">
+          <figcaption><h3>Catch up on the conversation</h3><p>See Maya’s email beside the team’s notes and time entries. Attach a log, link a child ticket or reply from the same window.</p></figcaption>
+          <a data-lightbox href="assets/screenshots/anchordesk-ticket-modal.jpg">
+            <picture>
+              <source media="(max-width: 600px)" srcset="assets/screenshots/anchordesk-mobile-ticket.jpg">
+              <img loading="lazy" width="1440" height="960" src="assets/screenshots/anchordesk-ticket-modal.jpg" alt="Ticket #10482 with the latest activity first, quick actions and ticket details.">
+            </picture>
+          </a>
+        </figure>
+        <figure id="device">
+          <figcaption><h3>Check the firewall</h3><p>Two monitoring tools know this firewall by different names. See both references, the device status and the tickets linked to it.</p></figcaption>
+          <a data-lightbox href="assets/screenshots/anchordesk-device.jpg">
+            <picture>
+              <source media="(max-width: 600px)" srcset="assets/screenshots/anchordesk-mobile-device.jpg">
+              <img loading="lazy" width="1440" height="960" src="assets/screenshots/anchordesk-device.jpg" alt="The ACME edge firewall with Tactical RMM and NinjaOne references and the linked VPN ticket.">
+            </picture>
+          </a>
+        </figure>
+        <figure id="my-day">
+          <figcaption><h3>Account for the work</h3><p>Review the day’s time entries and spot gaps while you can still remember what happened between calls.</p></figcaption>
+          <a data-lightbox href="assets/screenshots/anchordesk-my-day.jpg">
+            <picture>
+              <source media="(max-width: 600px)" srcset="assets/screenshots/anchordesk-mobile-time-day.jpg">
+              <img loading="lazy" width="1440" height="960" src="assets/screenshots/anchordesk-my-day.jpg" alt="The daily time calendar with work blocks, gaps and logged hours.">
+            </picture>
+          </a>
+        </figure>
+        <figure id="reports">
+          <figcaption><h3>See how the queue is moving</h3><p>Compare incoming and resolved work. Check response and resolution times by company, team or technician.</p></figcaption>
+          <a data-lightbox href="assets/screenshots/anchordesk-reports.jpg">
+            <picture>
+              <source media="(max-width: 600px)" srcset="assets/screenshots/anchordesk-mobile-reports.jpg">
+              <img loading="lazy" width="1440" height="960" src="assets/screenshots/anchordesk-reports.jpg" alt="Reports showing ticket volume, resolution times and the open backlog.">
+            </picture>
+          </a>
+        </figure>
+      </div>
+    </div>
+    <div class="integrations">
+      <div><h3>Connect your existing tools.</h3><p>Sync tickets with Jira Cloud (beta) or ConnectWise Manage (alpha). Bring in devices from Tactical RMM, NinjaOne (alpha) or Datto RMM (alpha).</p></div>
       <div class="actions">
-        <a class="btn primary" href="documentation.html#release">Read the Portal v2 overview</a>
+        <a class="link" href="assets/screenshots/anchordesk-sync.jpg" data-lightbox data-lightbox-caption="Ticket sync jobs and provider status"><img hidden src="assets/screenshots/anchordesk-sync.jpg" loading="lazy" alt="Ticket sync jobs">View sync jobs <svg><use href="#arrow"/></svg></a>
+        <a class="link" href="documentation.html#integrations">All integrations <svg><use href="#arrow"/></svg></a>
       </div>
     </div>
   </section>
 
-  <section id="views">
-    <div class="wrap">
-      <div class="section-head">
-        <div class="kicker">See it in action</div>
-        <h2>Built to be worked in all day.</h2>
-        <p>Real screens from the current release — click any shot to zoom.</p>
+  <section id="portal" aria-labelledby="portal-title">
+    <div class="wrap portal-grid">
+      <div>
+        <p class="eyebrow">Customer portal</p>
+        <h2 id="portal-title">Keep customers in the loop.</h2>
+        <p class="lead">Customers can open a request, follow the conversation and rate the fix from their phone. Your team chooses which updates to share.</p>
+        <p>Review access requests and limit each person to their own tickets by default. When you enable feedback, see satisfaction by company in Reports.</p>
+        <a class="link" href="documentation.html#portal">Portal settings <svg><use href="#arrow"/></svg></a>
       </div>
-      <div class="shots">
-        <figure class="shot wide">
-          <button class="lightbox-trigger" type="button" data-lightbox>
-            <img src="assets/screenshots/anchordesk-board.jpg" alt="AnchorDesk Kanban board with ticket cards, SLA chips, sync badges, labels, and bulk update controls." />
-          </button>
-          <figcaption><strong>A board that runs the day</strong><span>Drag tickets between statuses, reorder columns to match your workflow, and read deadlines, teams, SLA state, and sync status at a glance.</span></figcaption>
-        </figure>
-        <figure class="shot">
-          <button class="lightbox-trigger" type="button" data-lightbox>
-            <img src="assets/screenshots/anchordesk-ticket-modal.jpg" alt="AnchorDesk ticket modal showing rich description, activity notes, linked devices, attachments, and ticket metadata." />
-          </button>
-          <figcaption><strong>Everything about a ticket, one screen</strong><span>Conversation, deadlines, devices, files, time, and email — no tab juggling.</span></figcaption>
-        </figure>
-        <figure class="shot">
-          <button class="lightbox-trigger" type="button" data-lightbox>
-            <img src="assets/screenshots/anchordesk-my-day.jpg" alt="AnchorDesk My Day time view with placed time blocks, gap bands, duration-only entries, and day summary." />
-          </button>
-          <figcaption><strong>Time tracking people actually do</strong><span>Logged work sits on a visual clock, and unlogged gaps call themselves out before invoicing does.</span></figcaption>
-        </figure>
-        <figure class="shot">
-          <button class="lightbox-trigger" type="button" data-lightbox>
-            <img src="assets/screenshots/anchordesk-network.jpg" alt="AnchorDesk network map with radial device layout, status-colored nodes, and selected device details." />
-          </button>
-          <figcaption><strong>See the network behind the tickets</strong><span>Discovered and RMM-synced devices on one live map, linked straight to the tickets they cause.</span></figcaption>
-        </figure>
-        <figure class="shot">
-          <button class="lightbox-trigger" type="button" data-lightbox>
-            <img src="assets/screenshots/anchordesk-sync.jpg" alt="AnchorDesk sync management screen with ConnectWise and Jira providers, recent sync activity, and integrations roadmap." />
-          </button>
-          <figcaption><strong>Integrations you can trust</strong><span>Every provider shows its real status and recent activity — no mystery sync jobs.</span></figcaption>
-        </figure>
-        <figure class="shot">
-          <button class="lightbox-trigger" type="button" data-lightbox>
-            <img src="assets/screenshots/anchordesk-reports.jpg" alt="AnchorDesk Reports view showing created-vs-resolved trend, response time, and open backlog, with a labeled reconstructed-history window." />
-          </button>
-          <figcaption><strong>Reports that admit what they don't know</strong><span>Percentiles instead of a flattering mean, filters that actually scope the data, and any reconstructed window says so — right on the chart.</span></figcaption>
-        </figure>
-        <figure class="shot">
-          <button class="lightbox-trigger" type="button" data-lightbox>
-            <img src="assets/screenshots/anchordesk-feedback.jpg" alt="AnchorDesk Customer satisfaction report showing positive, neutral, and negative feedback counts grouped by company." />
-          </button>
-          <figcaption><strong>Customer satisfaction, plainly reported</strong><span>Every rating a customer submits, grouped by company and outcome — chart and full table, no averages hiding the negatives.</span></figcaption>
-        </figure>
-        <figure class="shot phone">
-          <button class="lightbox-trigger" type="button" data-lightbox>
-            <img src="assets/screenshots/anchordesk-mobile-board.jpg" alt="AnchorDesk Kanban board on a phone at 412px wide, with full toolbar, SLA and label chips, and touch-visible card actions." />
-          </button>
-          <figcaption><strong>The same board, in your pocket</strong><span>Every core view is verified down to a 344px screen — not a stripped mobile mode, the real app.</span></figcaption>
-        </figure>
+      <div class="portal-shots">
+        <a data-lightbox href="assets/screenshots/anchordesk-mobile-portal-ticket.jpg">
+          <img loading="lazy" src="assets/screenshots/anchordesk-mobile-portal-ticket.jpg" width="720" height="1560" alt="Customer portal showing a support request and rating options.">
+        </a>
+        <a data-lightbox href="assets/screenshots/anchordesk-feedback.jpg">
+          <img loading="lazy" src="assets/screenshots/anchordesk-feedback.jpg" alt="Technician report showing customer ratings by company.">
+        </a>
       </div>
     </div>
   </section>
 
-  <section id="quickstart" class="band">
-    <div class="wrap">
-      <div class="section-head">
-        <div class="kicker">Get started</div>
-        <h2>Up and running before the coffee cools.</h2>
-        <p>One Compose file brings up the database, backend, and web client. Connect your mail and integrations from the admin screen when you're ready.</p>
-      </div>
-      <div class="quick">
-        <div class="quick-points">
-          <div class="point"><div class="num">1</div><div><strong>Launch the stack</strong><p>Docker Compose or Kubernetes manifests, with prebuilt images on GHCR.</p></div></div>
-          <div class="point"><div class="num">2</div><div><strong>Connect your tools</strong><p>Point it at your mailboxes, PSA, and RMMs from Admin — credentials stay on your server.</p></div></div>
-          <div class="point"><div class="num">3</div><div><strong>Work the queue</strong><p>Invite the team with SSO and MFA, set SLA policies, and let automation handle the busywork.</p></div></div>
-        </div>
-        <div class="codecard">
-          <div class="codebar"><span></span><span></span><span></span></div>
-<pre><span class="c"># The whole stack, one command</span>
-git clone https://github.com/Spillers-Technology/AnchorDesk
-cd AnchorDesk
-docker compose up --build
-
-<span class="c"># Web on :5173 · API on :8060 · PostgreSQL on :5432</span></pre>
-        </div>
+  <section class="wrap block start" id="quickstart" aria-labelledby="start-title">
+    <div>
+      <p class="eyebrow">Get started</p>
+      <h2 id="start-title">Run your own desk.</h2>
+      <p class="lead">Deploy AnchorDesk with Docker Compose or Kubernetes. Connect a mailbox, invite your team and work the first ticket on your own infrastructure.</p>
+      <div class="actions">
+        <a class="button primary" href="https://github.com/Spillers-Technology/AnchorDesk#quickstart"><svg><use href="#book"/></svg>Installation guide</a>
+        <a class="link" href="https://github.com/Spillers-Technology/AnchorDesk/releases/latest">Latest release <svg><use href="#arrow"/></svg></a>
       </div>
     </div>
-  </section>
-
-  <section id="pricing">
-    <div class="wrap">
-      <div class="section-head">
-        <div class="kicker">Pricing</div>
-        <h2>The software is free. Help is a conversation.</h2>
-        <p>No seat counts, no license keys, no feature tiers. You pay only if you want the person who built it to help you run it.</p>
-      </div>
-      <div class="pillars">
-        <article class="pillar">
-          <div class="icon">⚓</div>
-          <h3>Self-hosted — free</h3>
-          <p>Every feature, MIT-licensed, on your Docker or Kubernetes. Upgrades are documented per version, and <a href="https://github.com/Spillers-Technology/AnchorDesk/blob/main/docs/backup-restore.md" target="_blank" rel="noopener">backup and restore</a> is written down and rehearsed, not assumed.</p>
-        </article>
-        <article class="pillar">
-          <div class="icon">🧰</div>
-          <h3>Deployment support — quoted</h3>
-          <p>Setup, mailbox and RMM wiring, upgrades, and direct help, quoted per engagement. Tell us your team size and the tools you need connected at <a href="mailto:help@spillerstech.us?subject=AnchorDesk%20deployment%20support">help@spillerstech.us</a>.</p>
-        </article>
-        <article class="pillar">
-          <div class="icon">🤝</div>
-          <h3>Design partner — one opening</h3>
-          <p>Run AnchorDesk in production and give regular, candid feedback, and deployment support is free. Especially valuable if you run ConnectWise Manage, NinjaOne, or Datto RMM — your tenant is what moves those adapters out of alpha.</p>
-        </article>
-      </div>
-      <p class="pricing-note">Managed hosting is not offered yet. It waits on versioned schema migrations and a rehearsed restore path, because a host has to be able to promise both.</p>
-    </div>
-  </section>
-
-  <section>
-    <div class="wrap">
-      <div class="cta-band">
-        <div>
-          <h2>Your desk. Your data. Your call.</h2>
-          <p>Free and open source under MIT. Run it yourself in minutes, or have Spillers Technology set it up and support it with you. Curious how it works? <a href="documentation.html">Read the documentation</a>.</p>
-        </div>
-        <div class="actions">
-          <a class="btn primary" href="https://github.com/Spillers-Technology/AnchorDesk" target="_blank" rel="noopener">Start free on GitHub</a>
-          <a class="btn secondary" href="mailto:help@spillerstech.us?subject=AnchorDesk%20deployment%20support">Talk deployment</a>
-        </div>
-      </div>
+    <div id="pricing">
+      <h3>Pricing &amp; support</h3>
+      <details open><summary>Self-hosted <span>Free</span></summary><p>All features, unlimited users and an MIT license. You supply the infrastructure and manage <a href="https://github.com/Spillers-Technology/AnchorDesk/blob/main/docs/backup-restore.md">backups</a>.</p></details>
+      <details><summary>Deployment support <span>By quote</span></summary><p>Spillers Technology can help with setup, integrations and upgrades. Email <a href="mailto:help@spillerstech.us?subject=AnchorDesk%20deployment%20support">help@spillerstech.us</a> with your team size and tools.</p></details>
+      <details><summary>Design partner <span>One opening</span></summary><p>Get free deployment support in exchange for running AnchorDesk in production and sharing regular feedback. <a href="mailto:help@spillerstech.us?subject=AnchorDesk%20design%20partner">Talk to us</a> if you use ConnectWise Manage, NinjaOne or Datto RMM.</p></details>
+      <small>Managed hosting is currently unavailable.</small>
     </div>
   </section>
 </main>
 
 <footer>
-  <div class="wrap">
-    <a class="brand" href="#top"><svg><use href="#logo"/></svg> AnchorDesk</a>
-    <span>MIT (c) Joseph Spillers &middot; a <a href="https://spillerstech.us/">Spillers Technology</a> product</span>
+  <div class="wrap bar">
+    <a class="brand" href="#top"><img src="anchordesk-favicon.png" width="30" height="30" alt="">AnchorDesk</a>
+    <span>© Joseph Spillers · A <a href="https://spillerstech.us/">Spillers Technology</a> product</span>
     <nav aria-label="Footer">
       <a href="documentation.html">Documentation</a>
-      <a href="https://spillerstech.us/">spillerstech.us</a>
-      <a href="https://github.com/Spillers-Technology/AnchorDesk" target="_blank" rel="noopener">GitHub</a>
-      <a href="https://github.com/Spillers-Technology/AnchorDesk/blob/main/LICENSE" target="_blank" rel="noopener">License</a>
+      <a href="https://github.com/Spillers-Technology/AnchorDesk">GitHub</a>
+      <a href="https://github.com/Spillers-Technology/AnchorDesk/blob/main/LICENSE">License</a>
+      <a href="mailto:help@spillerstech.us">Contact</a>
     </nav>
   </div>
 </footer>
-<script src="assets/lightbox.js"></script>
 </body>
 </html>

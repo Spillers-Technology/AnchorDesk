@@ -10,7 +10,7 @@
 [![Build images](https://github.com/Spillers-Technology/AnchorDesk/actions/workflows/publish-images.yml/badge.svg)](https://github.com/Spillers-Technology/AnchorDesk/actions/workflows/publish-images.yml)
 [![Stack](https://img.shields.io/badge/stack-React%20·%20Fastify%20·%20Prisma%20·%20PostgreSQL-555.svg)](#architecture)
 
-[**Website**](https://spillers-technology.github.io/AnchorDesk/) · [Quickstart](#quickstart) · [Architecture](#architecture) · [API](#api) · [Docs](docs/)
+[**Website**](https://spillerstech.us/AnchorDesk/) · [Quickstart](#quickstart) · [Architecture](#architecture) · [API](#api) · [Docs](docs/)
 
 </div>
 
@@ -25,10 +25,19 @@ What sets it apart from a plain helpdesk: each ticket can become an operations c
 And it travels: the web client is **mobile-first**, so triaging the board, replying to a customer, or running a script from a phone in the field works as well as it does at a desk.
 
 <div align="center">
-<img width="360" alt="AnchorDesk Kanban board on a phone: full toolbar, SLA and label chips, and touch-visible card actions at 412px" src="docs/assets/screenshots/anchordesk-mobile-board.jpg" />
+<img width="360" alt="AnchorDesk Kanban board on a phone: full toolbar, SLA and label chips, and touch-visible card actions at 360px" src="docs/assets/screenshots/anchordesk-mobile-board.jpg" />
 </div>
 
-## What ships in 2.12
+## What ships in 2.15
+
+[Try a sample ticket](https://spillerstech.us/AnchorDesk/#demo) or [tour the desktop and phone screens](https://spillerstech.us/AnchorDesk/#views). Edit a title in place, filter activity and switch between notes, time and files without losing your draft. See the [ticket workspace release notes](docs/releases/RELEASE_NOTES_v2.15.0.md) for shortcuts and upgrade details.
+
+### Also in 2.14 and 2.13
+
+- **Staff and admin workflows over MCP.** Connect through Streamable HTTP or SSE with the same role checks.
+- **Project dashboards.** Follow ticket progress, checklist completion and immediate child tickets across projects.
+
+### Also in 2.12
 
 Set the maximum ticket attachment size under **Admin → Integrations → Attachment storage**. The default is 25 MiB. The staff and customer portals support up to 2,048 MiB per file and display progress during large uploads.
 
@@ -170,8 +179,8 @@ See the [Vite security review](docs/security/CVE-2026-140097.md) before restarti
 
 For the complete Compose stack, run `docker compose up --build`. Tagged release images are published as:
 
-- `ghcr.io/spillers-technology/anchordesk-backend:2.12.1`
-- `ghcr.io/spillers-technology/anchordesk-web-client:2.12.1`
+- `ghcr.io/spillers-technology/anchordesk-backend:2.15.0`
+- `ghcr.io/spillers-technology/anchordesk-web-client:2.15.0`
 
 Before running AnchorDesk for real work, read [docs/backup-restore.md](docs/backup-restore.md) — the database **and** your `ENCRYPTION_KEY` are both needed to restore.
 
