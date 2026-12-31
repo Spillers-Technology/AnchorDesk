@@ -13,6 +13,10 @@ Drafts are held in the current dialog. Save them before refreshing the browser. 
 
 [Desktop preview](https://github.com/Spillers-Technology/AnchorDesk/blob/v2.15.0/docs/assets/screenshots/anchordesk-ticket-modal.jpg) · [Phone preview](https://github.com/Spillers-Technology/AnchorDesk/blob/v2.15.0/docs/assets/screenshots/anchordesk-mobile-ticket.jpg)
 
+## Mail reliability
+
+An IMAP connection error during polling can no longer terminate the ticket server through an unhandled error event. Failed polls retain the last processed message position.
+
 ## Upgrade
 
 Update the backend and web client together to 2.15.0. There are no new migrations, configuration changes or API changes since 2.14.2. To roll back, restore both 2.14.2 images.
