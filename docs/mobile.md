@@ -114,6 +114,10 @@ path), folded foldable (the narrowest supported viewport), and unfolded
 foldable (the separate windowed-dialog layout path). A full five-device local
 run remains required for releases and broad layout changes.
 
+The 2.15.1 `ticket-assignee` view opens Details and the assignee menu with sample portraits and an initials fallback. The ticket workflow test also changes and clears the assignee by touch at 344px.
+
+[Phone assignee picker](assets/screenshots/anchordesk-mobile-assignee.jpg)
+
 The curated 2.2 release proof below shows the selected-device Network flow at
 360px, including touch map controls and the provider identities attached to the
 local device record.

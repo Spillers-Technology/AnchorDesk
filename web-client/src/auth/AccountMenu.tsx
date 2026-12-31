@@ -185,7 +185,7 @@ function PortalProfileDialog({ onClose }: { onClose: () => void }) {
           {message && <Alert severity={message.ok ? "success" : "error"}>{message.text}</Alert>}
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
             Share these details only when you opt in and your administrator enables named technician identities.
-            Your sign-in email is never published automatically.
+            Your shared photo also appears in the staff assignee picker. Your sign-in email is never published automatically.
           </Typography>
           <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
             <Avatar src={profile?.avatarUrl || undefined} sx={{ width: 48, height: 48 }} />

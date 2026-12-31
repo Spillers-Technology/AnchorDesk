@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import {
   Alert,
-  Avatar,
   Box,
   Button,
   Chip,
@@ -24,7 +23,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { alpha, useTheme } from "@mui/material/styles";
+import UserAvatar from "../UserAvatar";
 import PeopleOutlined from "@mui/icons-material/PeopleOutlined";
 import PersonAddOutlined from "@mui/icons-material/PersonAddOutlined";
 import KeyOutlined from "@mui/icons-material/KeyOutlined";
@@ -36,7 +35,7 @@ import * as api from "../../api/client";
 import { useIsPhone } from "../../theme/useIsPhone";
 import ConfirmDialog from "./ConfirmDialog";
 import PanelSearch, { rowMatches } from "./PanelSearch";
-import { AdminPage, CopyField, EmptyRow, EmptyState, PanelError, PanelLoading, StatusChip, When, errText, initials, useAdminToast, useAsync } from "./kit";
+import { AdminPage, CopyField, EmptyRow, EmptyState, PanelError, PanelLoading, StatusChip, When, errText, useAdminToast, useAsync } from "./kit";
 
 const ROLES = [
   { id: "admin", label: "Admin", hint: "Everything, including this console" },
@@ -348,18 +347,6 @@ export default function UsersPanel({ hostedWorkspace = false }: { hostedWorkspac
         }}
       />
     </AdminPage>
-  );
-}
-
-function UserAvatar({ name }: { name: string }) {
-  const theme = useTheme();
-  // Stable per-name hue from the palette's own accents so avatars stay on-theme.
-  const hues = [theme.palette.primary.main, theme.palette.secondary.main, theme.palette.success.main, theme.palette.warning.main];
-  const main = hues[[...name].reduce((n, c) => n + c.charCodeAt(0), 0) % hues.length];
-  return (
-    <Avatar sx={{ width: 32, height: 32, fontSize: 13, fontWeight: 700, color: main, bgcolor: alpha(main, 0.16) }}>
-      {initials(name)}
-    </Avatar>
   );
 }
 

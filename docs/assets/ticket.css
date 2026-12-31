@@ -61,8 +61,8 @@ time { margin-left: auto; color: var(--sub); font-size: 11px; }
 p { margin-top: 5px; color: #424c65; overflow-wrap: anywhere; white-space: pre-wrap; }
 aside { background: white; padding: 17px; border-left: 1px solid var(--line); overflow: auto; }
 aside .row { color: #453adc; }
-aside label { position: relative; display: flex; align-items: center; margin-top: 15px; }
-aside label span { position: absolute; top: -8px; left: 9px; color: var(--sub); background: white; padding: 0 4px; font-size: 11px; }
+aside label, .owner { position: relative; display: flex; align-items: center; margin-top: 15px; }
+aside label span, #owner-label { pointer-events: none; position: absolute; top: -8px; left: 9px; color: var(--sub); background: white; padding: 0 4px; font-size: 11px; }
 aside select { width: 100%; height: 41px; font-size: 13px; }
 aside > h2 { margin-top: 17px; border-top: 1px solid var(--line); padding-top: 13px; }
 aside label:has(input) { gap: 8px; font-size: 13px; margin-top: 10px; cursor: pointer; }
@@ -76,6 +76,23 @@ label:has([data-field="Status"] option:nth-child(3):checked)::before { backgroun
 label:has([data-field="Status"] option:last-child:checked)::before { background: #149554; }
 [data-field="Status"] { padding-left: 24px; }
 input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; min-height: 0; margin: 0; }
+
+#assign { width: 100%; justify-content: space-between; min-height: 41px; border: 1px solid #cbd0de; }
+#assign svg { width: 13px; }
+#selected-owner { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#selected-owner span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#owners { padding: 12px; border: 0; border-radius: 14px; color: inherit; width: min(300px, 94%); }
+#owners::backdrop { background: #14204666; }
+#owners .row { justify-content: space-between; padding-left: 10px; }
+#dismiss { font-size: 22px; }
+#owners > button { width: 100%; justify-content: flex-start; min-height: 46px; }
+#owners small { margin-left: auto; font-weight: 400; display: block; }
+#owners [aria-pressed=true] { background: #eeefff; color: #382bba; }
+:is(#owners, #assign) :is(b, img) {
+  flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%;
+  background: #dff3eb; color: #205440; font-size: 12px;
+}
+#assign :is(b, img) { width: 22px; height: 22px; font-size: 10px; }
 
 .panel { display: grid; gap: 8px; font-size: 13px; }
 .panel label { font-weight: bold; }
@@ -99,7 +116,7 @@ pre { font-size: 12px; white-space: pre-wrap; }
   #more, aside .close { display: flex; }
   main:has(.open) .work { display: none; }
   aside.open { display: block; padding: 5px 15px 12px; height: 100%; }
-  aside label { margin-top: 12px; }
+  aside label, .owner { margin-top: 12px; }
   aside label:has(input) { min-height: 36px; margin: 0; }
   aside > h2 { padding-top: 9px; margin: 12px 0 3px; }
   .panel :is(input, textarea), aside select { font-size: 16px; }

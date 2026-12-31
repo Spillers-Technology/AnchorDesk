@@ -70,7 +70,15 @@ async function main() {
     await page.getByText("VPN drops every 12 minutes", { exact: false }).click();
     await page.locator('[role="dialog"]').waitFor({ timeout: 20_000 });
     await page.waitForTimeout(600);
+    const assignee = page.getByRole("combobox", { name: /Assignee/ });
+    await assignee.locator("img").evaluate(img => img.decode());
     await page.screenshot({ path: path.join(outDir, "anchordesk-ticket-modal.jpg"), type: "jpeg", quality: 90 });
+    await assignee.click();
+    await page.getByRole("option", { name: /Priya Shah/ }).locator("img").evaluate(img => img.decode());
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(outDir, "anchordesk-assignee.jpg"), type: "jpeg", quality: 90 });
+    await page.keyboard.press("Escape");
+    await page.getByRole("listbox").waitFor({ state: "hidden" });
     await page.keyboard.press("Escape");
     await page.waitForTimeout(250);
 

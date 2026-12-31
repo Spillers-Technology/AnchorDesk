@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; img-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
   <title>Try AnchorDesk • Sample ticket #10482</title>
   <link rel="stylesheet" href="ticket.css">
   <script defer src="ticket.js"></script>
@@ -89,12 +89,24 @@
       <div class="row"><h2>Details</h2><button class="close">Done</button></div>
       <label><span>Status</span><select autocomplete="off" data-field="Status"><option>New</option><option selected>In Progress</option><option>Waiting</option><option>Resolved</option></select></label>
       <label><span>Priority</span><select autocomplete="off" data-field="Priority"><option>Low</option><option>Medium</option><option selected>High</option><option>Critical</option></select></label>
-      <label><span>Assignee</span><select autocomplete="off" data-field="Assignee"><option>Jess Spillers</option><option>Priya Shah</option><option>Sam Rivera</option><option>You</option></select></label>
+      <div class="owner"><span id="owner-label">Assignee</span>
+        <button id="assign" aria-haspopup="dialog" aria-labelledby="owner-label selected-owner">
+          <span id="selected-owner"></span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+      </div>
       <h2>Checklist</h2>
       <label><input autocomplete="off" type="checkbox" checked>Check firewall</label>
       <label><input autocomplete="off" type="checkbox">Verify failover</label>
     </aside>
   </main>
+  <dialog id="owners" aria-labelledby="assign-title">
+    <div class="row"><h2 id="assign-title">Assign ticket</h2><button id="dismiss" aria-label="Close assignee list">×</button></div>
+    <button><img alt="" src="jess.svg"><span>Jess Spillers</span><small>Admin</small></button>
+    <button><img alt="" src="priya.svg"><span>Priya Shah</span><small>Technician</small></button>
+    <button><b aria-hidden="true">SR</b><span>Sam Rivera</span><small>Technician</small></button>
+    <button><b aria-hidden="true">Y</b><span>You</span><small>Technician</small></button>
+    <button><b aria-hidden="true">–</b><span>Unassigned</span></button>
+  </dialog>
   <div id="notice" role="status"></div>
 </body>
 </html>

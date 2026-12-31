@@ -291,7 +291,7 @@ async function captureDevice(browser, device) {
       await page.getByText("Sync with ConnectWise stopped", { exact: true }).waitFor({ state: "hidden", timeout: 5_000 });
     }
 
-    if (["ticket", "composer", "ticket-history", "ticket-note", "ticket-time", "ticket-files", "ticket-details", "ticket-checklist", "ticket-title"].some(view)) {
+    if (["ticket", "composer", "ticket-history", "ticket-note", "ticket-time", "ticket-files", "ticket-details", "ticket-checklist", "ticket-title", "ticket-assignee"].some(view)) {
       // On phone viewports scrollIntoViewIfNeeded can park the card under the
       // fixed AppBar, which makes a real click fail actionability. Center it
       // and dispatch the click on the card itself.
@@ -301,6 +301,15 @@ async function captureDevice(browser, device) {
       await page.locator('[role="dialog"]').first().waitFor({ timeout: 20_000 });
       await page.waitForTimeout(500);
       if (view("ticket")) await shoot(page, device, "ticket");
+
+      if (view("ticket-assignee")) {
+        await page.getByRole("tab", { name: "Details", exact: true }).click();
+        await page.getByRole("combobox", { name: /Assignee/ }).click();
+        await page.getByRole("option", { name: /Priya Shah/ }).locator("img").evaluate(img => img.decode());
+        await shoot(page, device, "ticket-assignee");
+        await page.keyboard.press("Escape");
+        await page.getByRole("tab", { name: "Activity", exact: true }).click();
+      }
 
       if (view("ticket-title")) {
         await page.getByRole("button", { name: "Edit title" }).click();

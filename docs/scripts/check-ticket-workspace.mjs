@@ -14,6 +14,7 @@ try {
     const errors = [];
     const notes = [];
     let failTitle = true;
+    const assignments = [];
     let failTime = true;
     let attached = false;
     const file = { id: 675, filename: "handoff.txt", size: 4 };
@@ -23,6 +24,10 @@ try {
       const req = route.request();
       const path = new URL(req.url()).pathname;
       const fail = () => route.fulfill({ status: 422, json: { error: "Please retry" } });
+      if (path === "/api/tickets/101" && req.method() === "PATCH" && "assigneeId" in req.postDataJSON()) {
+        assignments.push(req.postDataJSON());
+        return route.fulfill({ json: req.postDataJSON() });
+      }
       if (path === "/api/tickets/101" && req.method() === "PATCH" && req.postDataJSON().title) {
         // Avoid renaming the shared board fixture for the next viewport.
         if (!failTitle) return route.fulfill({ json: req.postDataJSON() });
@@ -58,6 +63,24 @@ try {
     await freezeAnimations(page);
     await page.getByText("VPN drops every 12 minutes", { exact: false }).first().dispatchEvent("click");
     const button = (name) => page.getByRole("button", { name, exact: true });
+    if (mobile) await page.getByRole("tab", { name: "Details", exact: true }).click();
+    const assignee = page.getByRole("combobox", { name: /Assignee/ });
+    await assignee.locator("img").evaluate(img => img.decode());
+    await assignee.click();
+    const nextOwner = page.getByRole("option", { name: /Priya Shah/ });
+    await nextOwner.locator("img").evaluate(img => img.decode());
+    if (mobile) await nextOwner.tap();
+    else {
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+    }
+    await assignee.getByText("Priya Shah").waitFor();
+    assert.deepEqual(assignments, [{ assigneeId: 2, assignee: "Priya Shah" }]);
+    await assignee.click();
+    await page.getByRole("option", { name: "Unassigned" }).click();
+    await assignee.getByText("Unassigned").waitFor();
+    assert.deepEqual(assignments.at(-1), { assigneeId: null, assignee: null });
+    if (mobile) await page.getByRole("tab", { name: "Activity", exact: true }).click();
     const title = page.getByLabel("Ticket title", { exact: true });
     await button("Edit title").click();
     await title.fill("Discarded");

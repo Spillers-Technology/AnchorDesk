@@ -3,6 +3,7 @@
 // request a capture page makes is answered from the in-file dataset below, so
 // screenshots need no backend, database, or credentials — just the Vite dev
 // server.
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -706,9 +707,12 @@ const probes = [
   },
 ];
 
+// Original illustrations shared with the website. Never use real profile photos in captures.
+const portrait = name => "data:image/svg+xml;base64," +
+  readFileSync(new URL("../assets/" + name + ".svg", import.meta.url)).toString("base64");
 const assignees = [
-  { id: 1, username: "jess", displayName: "Jess Spillers", role: "admin" },
-  { id: 2, username: "priya", displayName: "Priya Shah", role: "technician" },
+  { id: 1, username: "jess", displayName: "Jess Spillers", role: "admin", avatarUrl: portrait("jess") },
+  { id: 2, username: "priya", displayName: "Priya Shah", role: "technician", avatarUrl: portrait("priya") },
   { id: 3, username: "sam", displayName: "Sam Rivera", role: "technician" },
 ];
 

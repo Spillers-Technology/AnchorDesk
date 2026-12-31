@@ -28,6 +28,7 @@ import {
   DEFAULT_PRIORITY,
 } from "../ticketVocab";
 import { PrioritySignal, StatusSignal } from "./TicketSignals";
+import AssigneeSelect from "./AssigneeSelect";
 import ProjectPicker from "./ProjectPicker";
 import { useIsPhone } from "../theme/useIsPhone";
 import { SYNC_PROVIDER_LABELS } from "../syncBadges";
@@ -45,6 +46,7 @@ interface Props {
   open: boolean;
   projects?: api.Project[];
   initialProjectId?: number;
+  currentUserId?: number;
   onClose: () => void;
   onCreated: () => void;
 }
@@ -60,7 +62,7 @@ const emptyForm = {
   teamId: "" as number | "",
 };
 
-export default function CreateTicketDialog({ open, projects = [], initialProjectId, onClose, onCreated }: Props) {
+export default function CreateTicketDialog({ open, projects = [], initialProjectId, currentUserId, onClose, onCreated }: Props) {
   const isPhone = useIsPhone();
   const [projectId, setProjectId] = useState<number | null>(initialProjectId ?? null);
   const project = projects.find((option) => option.id === projectId && !option.archived) ?? null;
@@ -224,14 +226,8 @@ export default function CreateTicketDialog({ open, projects = [], initialProject
               </Select>
             </FormControl>
           </Stack>
-          <FormControl fullWidth size="small">
-            <InputLabel shrink>Assignee</InputLabel>
-            <Select<number | ""> value={form.assigneeId} label="Assignee" displayEmpty notched
-              onChange={(e) => setField("assigneeId", e.target.value === "" ? "" : Number(e.target.value))}>
-              <MenuItem value="">Unassigned</MenuItem>
-              {assignees.map((a) => <MenuItem key={a.id} value={a.id}>{a.displayName || a.username} · {a.role}</MenuItem>)}
-            </Select>
-          </FormControl>
+          <AssigneeSelect value={form.assigneeId} people={assignees} currentUserId={currentUserId}
+            onChange={id => setField("assigneeId", id)} />
           <FormControl fullWidth size="small">
             <InputLabel shrink>Team / queue</InputLabel>
             <Select<number | ""> value={form.teamId} label="Team / queue" displayEmpty notched
