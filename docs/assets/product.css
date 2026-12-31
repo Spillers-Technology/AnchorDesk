@@ -134,7 +134,7 @@ figure img, .portal-shots img { border-radius: 10px; box-shadow: 0 12px 32px -12
 .portal-shots a:first-child { width: 37%; margin-left: 8%; }
 .portal-shots a:last-child { position: absolute; width: 72%; right: 0; bottom: 17%; }
 .portal-shots img { box-shadow: 0 12px 44px #030c2d5e; }
-.portal-shots a:hover, .portal-shots a:focus-visible { z-index: 3; }
+.portal-shots a:hover img { box-shadow: 0 14px 48px #030c2d85, 0 0 0 2px #85dfff; }
 .start .lead { max-width: 44ch; }
 #pricing { scroll-margin-top: 40px; }
 #pricing h3 { margin-bottom: 16px; }
@@ -219,8 +219,9 @@ footer nav { flex-wrap: wrap; margin-left: auto; }
   .terms span { margin-inline: 2px; }
   iframe { border-radius: 13px; }
   .hint { font-size: .75rem; }
+  .portal-shots { padding-bottom: 16%; }
   .portal-shots a:first-child { width: 62%; }
-  .portal-shots a:last-child { width: 87%; bottom: 8%; }
+  .portal-shots a:last-child { width: 87%; bottom: 0; }
   summary { font-size: .91rem; gap: 6px; }
   summary span { font-size: .8rem; }
 }

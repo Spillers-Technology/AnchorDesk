@@ -122,6 +122,12 @@ async function check(width, javaScriptEnabled = true) {
         }
       }
     }
+    for (const link of await page.locator(".integrations [data-lightbox], .portal-shots a").all()) {
+      await link.click();
+      await page.locator("dialog[open] img").evaluate(img => img.decode());
+      await page.keyboard.press("Escape");
+      await page.locator("dialog[open]").waitFor({ state: "hidden" });
+    }
     await page.locator("#pricing summary").nth(1).click();
     await page.locator("#pricing a[href^='mailto']").first().waitFor();
     await page.locator('a[href="documentation.html#portal"]').click();
