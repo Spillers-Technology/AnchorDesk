@@ -40,6 +40,7 @@ const MyDayView = lazy(() => import("./components/MyDayView"));
 import DeviceInventoryView from "./components/DeviceInventoryView";
 import CompaniesView from "./components/CompaniesView";
 import KnowledgeBaseView from "./components/KnowledgeBaseView";
+import AssigneeSelect from "./components/AssigneeSelect";
 import TicketDialog from "./components/TicketDialog";
 import TicketTable from "./components/TicketTable";
 import KanbanBoard from "./components/KanbanBoard";
@@ -870,6 +871,7 @@ function App() {
       )}
       <CreateTicketDialog
         open={createDialogOpen}
+        currentUserId={currentUser.id}
         projects={projects}
         initialProjectId={createProjectId ?? filters.projectId}
         onClose={() => { setCreateDialogOpen(false); setCreateProjectId(undefined); }}
@@ -881,6 +883,7 @@ function App() {
       />
       <BulkUpdateDialog
         open={bulkDialogOpen}
+        currentUserId={currentUser.id}
         count={selectedTicketCount}
         busy={bulkBusy}
         assignees={assignees}
@@ -963,6 +966,7 @@ function BulkUpdateDialog({
   count,
   busy,
   assignees,
+  currentUserId,
   onClose,
   onApply,
 }: {
@@ -970,29 +974,29 @@ function BulkUpdateDialog({
   count: number;
   busy: boolean;
   assignees: api.Assignee[];
+  currentUserId: number;
   onClose: () => void;
   onApply: (update: BulkTicketUpdate) => void;
 }) {
   const [status, setStatus] = useState("");
   const [priority, setPriority] = useState("");
-  const [assignee, setAssignee] = useState("");
+  const [assignee, setAssignee] = useState<number | "" | "unchanged">("unchanged");
 
   useEffect(() => {
     if (!open) {
       setStatus("");
       setPriority("");
-      setAssignee("");
+      setAssignee("unchanged");
     }
   }, [open]);
 
-  const hasChanges = !!status || !!priority || !!assignee;
+  const hasChanges = !!status || !!priority || assignee !== "unchanged";
 
   const apply = () => {
     const update: BulkTicketUpdate = {};
     if (status) update.status = status;
     if (priority) update.priority = priority;
-    if (assignee === "unassigned") update.assigneeId = null;
-    else if (assignee.startsWith("user:")) update.assigneeId = Number(assignee.slice(5));
+    if (assignee !== "unchanged") update.assigneeId = assignee === "" ? null : assignee;
     onApply(update);
   };
 
@@ -1014,15 +1018,8 @@ function BulkUpdateDialog({
               <MenuItem key={p} value={p}><PrioritySignal priority={p} /></MenuItem>
             ))}
           </TextField>
-          <TextField select label="Assignee" value={assignee} onChange={(event) => setAssignee(event.target.value)} fullWidth disabled={busy}>
-            <MenuItem value="">Leave unchanged</MenuItem>
-            <MenuItem value="unassigned">Unassigned</MenuItem>
-            {assignees.map((a) => (
-              <MenuItem key={a.id} value={`user:${a.id}`}>
-                {a.displayName || a.username} · {a.role}
-              </MenuItem>
-            ))}
-          </TextField>
+          <AssigneeSelect bulk value={assignee} people={assignees} currentUserId={currentUserId}
+            onChange={setAssignee} disabled={busy} />
         </Stack>
       </DialogContent>
       <DialogActions>

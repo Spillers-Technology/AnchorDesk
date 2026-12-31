@@ -237,6 +237,7 @@ export interface Assignee {
   username: string;
   displayName: string | null;
   role: string;
+  avatarUrl?: string | null;
 }
 
 /** Active admins + technicians, for the ticket assignee picker. */

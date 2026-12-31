@@ -86,7 +86,7 @@ window.addEventListener("message", event => {
   if (event.source === parent && event.data === "try-note") showPanel("note");
 });
 window.addEventListener("keydown", event => {
-  if (event.key === "Escape") {
+  if (event.key === "Escape" && !owners.open) {
     if (!rename.hidden) editTitle(false);
     else closePanel();
   }
@@ -134,6 +134,29 @@ time.onsubmit = event => {
   closePanel();
 };
 
+const owners = find("#owners");
+const choices = [...owners.querySelectorAll(":scope > button")];
+const selectedOwner = find("#selected-owner");
+function selectOwner(choice) {
+  for (const option of choices) option.setAttribute("aria-pressed", String(option === choice));
+  selectedOwner.replaceChildren(choice.firstElementChild.cloneNode(), choice.querySelector("span").cloneNode(true));
+}
+find("#assign").onclick = () => {
+  owners.showModal();
+  owners.querySelector('[aria-pressed="true"]').focus();
+};
+find("#dismiss").onclick = () => owners.close();
+for (const choice of choices) {
+  choice.onclick = () => {
+    if (choice.getAttribute("aria-pressed") !== "true") {
+      selectOwner(choice);
+      record("change", "Assignee", selectedOwner.querySelector("span").textContent);
+    }
+    owners.close();
+  };
+}
+selectOwner(choices[0]);
+
 details.onchange = ({ target }) => {
   if (target.matches("select")) {
     record("change", target.dataset.field, target.value);
@@ -151,6 +174,7 @@ find("#reset").onclick = () => {
     select.selectedIndex = Math.max(0, [...select.options].findIndex(option => option.defaultSelected));
   }
   for (const box of details.querySelectorAll("input")) box.checked = box.defaultChecked;
+  selectOwner(choices[0]);
   find("#files details").open = false;
   total = initialMinutes;
   find("#total").textContent = format(total);

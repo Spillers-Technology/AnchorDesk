@@ -8,7 +8,7 @@ mocked `/api/*` responses (no backend or database needed):
   used by the README and the docs site (with the lightbox in
   `docs/assets/lightbox.js`). Captured views: **board**, **ticket modal**,
   **Reports**, the **Customer satisfaction** report card, both **TIME calendar**
-  modes, **Companies**, **Device inventory**, **Device details**, and **Sync**. The old `anchordesk-my-day.jpg`
+  modes, **Companies**, **Device inventory**, **Device details**, **Assignee picker**, and **Sync**. The old `anchordesk-my-day.jpg`
   path is retained as an alias capture of the TIME day spread so existing
   documentation links do not break.
 - **`capture-mobile-media.mjs`** — the **mobile verification matrix**
@@ -33,7 +33,7 @@ mocked `/api/*` responses (no backend or database needed):
   marketing shots (e.g. `anchordesk-mobile-board.jpg`) are copied into the
   committed folder by hand.
 
-With the same server and Playwright setup, run `node docs/scripts/check-ticket-workspace.mjs` to exercise the actual editor at 1280px and 344px. It tests title cancellation and retry, switching tools with a draft, time logging, file upload and deletion, leaving with unsaved work and posting an internal note. The mobile matrix also covers the expanded note, time, files, details, title and checklist controls.
+With the same server and Playwright setup, run `node docs/scripts/check-ticket-workspace.mjs` to exercise the actual editor at 1280px and 344px. It tests keyboard and touch assignment, unassignment, title cancellation and retry, switching tools with a draft, time logging, file upload and deletion, leaving with unsaved work and posting an internal note. The mobile matrix also covers the expanded note, time, files, details, title and checklist controls.
 
 All three import **`mock-api.mjs`**, which owns the fixture dataset, the
 `handleApi()` route handler, and shared helpers:
@@ -68,7 +68,7 @@ To refresh the tour, run the desktop capture and the Galaxy profile of
 the mobile capture. Copy the curated `mobile-galaxy-*.jpg` files into
 `docs/assets/screenshots/` as `anchordesk-mobile-*.jpg` for `board`, `ticket`,
 `time-day`, `reports` and `portal-ticket`. Rename `device-inventory-detail`
-to `device` when copying. Keep the ticket sample aligned with the client
+to `device` and `ticket-assignee` to `assignee` when copying. Keep the ticket sample aligned with the client
 when its controls or shortcuts change.
 
 ## Regenerating the screenshots

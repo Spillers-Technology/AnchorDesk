@@ -4,6 +4,10 @@ Developer reference for working with this codebase. Keep this document updated a
 
 ---
 
+## Ticket assignment in 2.15.1
+
+Use `AssigneeSelect` for new, existing and bulk ticket assignments. Keep unassignment distinct from leaving a bulk field unchanged. `GET /assignees` and MCP `list_assignees` use the existing signed portal URL only for named, opted-in profiles with complete avatar metadata. Never include the storage key or other profile fields. The web client must tolerate null, missing and failed images. Use the synthetic portraits from `docs/assets` for browser checks.
+
 ## Ticket workspace in 2.15.0
 
 The staff dialog keys its session by ticket. `useTicketActivity` owns the complete note list, live subscription and derived time entries. Keep the list and time total on one snapshot. `TicketWorkspace` coordinates the persistent actions and responsive panels. Editors own their drafts, register unsaved work through `useTicketDraft` and save through the existing staff API. Drafts stay in memory only. A new note defaults to internal and requires an explicit choice to publish. See [the release notes](docs/releases/RELEASE_NOTES_v2.15.0.md) and run [the mocked ticket workflow](docs/scripts/README.md) alongside the mobile matrix.

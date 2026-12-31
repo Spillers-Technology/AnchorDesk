@@ -502,8 +502,4 @@ export function readableTextOn(hex: string): string {
   return (L + 0.05) / 0.05 > 1.05 / (L + 0.05) ? "#111" : "#fff";
 }
 
-/** Two-letter initials for an avatar. */
-export function initials(name: string): string {
-  const parts = name.trim().split(/[\s._@-]+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? "?") + (parts[1]?.[0] ?? "")).toUpperCase();
-}
+export { initials } from "../initials";

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.15.1 — 2026-12-31 — Technician portraits
+
+- Show technician portraits, initials and a “You” label when assigning a new ticket, changing the owner or updating several tickets.
+- Return an optional avatar URL in the existing assignee list. The same named identity and individual opt-in checks apply to photos. No database changes.
+
 ## 2.15.0 — 2026-12-31 — Ticket workspace
 
 - Edit the title in place. Keep the activity timeline and common actions in view while managing details, hierarchy and checklist items.

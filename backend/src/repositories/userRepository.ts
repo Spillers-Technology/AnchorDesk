@@ -331,11 +331,15 @@ export function setKanbanColumns(id: number, kanbanColumns: string[] | null): Pr
 }
 
 /** Active users who can own a ticket (admins + technicians). For the assignee picker. */
-export function listAssignable(): Promise<User[]> {
+export function listAssignable() {
   return prisma.user.findMany({
     where: {
       isActive: true,
       role: { in: config.hostedWorkspaceId ? ['workspace_owner', 'technician'] : ['admin', 'technician'] },
+    },
+    select: {
+      id: true, username: true, displayName: true, role: true,
+      portalProfile: { select: { optedIn: true, avatarStorageKey: true, avatarContentType: true } },
     },
     orderBy: [{ displayName: 'asc' }, { username: 'asc' }],
   });

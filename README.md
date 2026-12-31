@@ -30,6 +30,8 @@ And it travels: the web client is **mobile-first**, so triaging the board, reply
 
 ## What ships in 2.15
 
+Version 2.15.1 adds [technician portraits](docs/releases/RELEASE_NOTES_v2.15.1.md) to the assignee picker. Pick yourself by the **You** label, or check the role and username to tell people with the same name apart.
+
 [Try a sample ticket](https://spillerstech.us/AnchorDesk/#demo) or [tour the desktop and phone screens](https://spillerstech.us/AnchorDesk/#views). Edit a title in place, filter activity and switch between notes, time and files without losing your draft. See the [ticket workspace release notes](docs/releases/RELEASE_NOTES_v2.15.0.md) for shortcuts and upgrade details.
 
 ### Also in 2.14 and 2.13
@@ -179,8 +181,8 @@ See the [Vite security review](docs/security/CVE-2026-140097.md) before restarti
 
 For the complete Compose stack, run `docker compose up --build`. Tagged release images are published as:
 
-- `ghcr.io/spillers-technology/anchordesk-backend:2.15.0`
-- `ghcr.io/spillers-technology/anchordesk-web-client:2.15.0`
+- `ghcr.io/spillers-technology/anchordesk-backend:2.15.1`
+- `ghcr.io/spillers-technology/anchordesk-web-client:2.15.1`
 
 Before running AnchorDesk for real work, read [docs/backup-restore.md](docs/backup-restore.md) — the database **and** your `ENCRYPTION_KEY` are both needed to restore.
 
@@ -251,7 +253,7 @@ The wire contract lives in [backend/src/providers/NetVizProvider.ts](backend/src
 - [docs/upgrading.md](docs/upgrading.md) — the upgrade procedure and per-version notes
 - [docs/backup-restore.md](docs/backup-restore.md) — what to back up, how, and a restore you can rehearse
 - [SECURITY.md](SECURITY.md) — supported versions and how to report a vulnerability
-- [docs/releases/](docs/releases/) — full per-version release notes (latest: [2.15.0 — Ticket workspace](docs/releases/RELEASE_NOTES_v2.15.0.md)); see [CHANGELOG.md](CHANGELOG.md) for the condensed log
+- [docs/releases/](docs/releases/) — full per-version release notes (latest: [2.15.1 — Technician portraits](docs/releases/RELEASE_NOTES_v2.15.1.md)); see [CHANGELOG.md](CHANGELOG.md) for the condensed log
 - [CLAUDE.md](CLAUDE.md) — developer reference
 
 ## Support and pricing

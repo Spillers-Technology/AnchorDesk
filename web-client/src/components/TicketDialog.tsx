@@ -41,6 +41,7 @@ import { Ticket, Note } from "../interfaces";
 import NotesSection from "./NotesSection";
 import ChecklistSection from "./ChecklistSection";
 import RichTextEditor from "./RichTextEditor";
+import AssigneeSelect from "./AssigneeSelect";
 import ProjectPicker from "./ProjectPicker";
 import { isRichDescription, renderTicketDescription } from "../ticketDescription";
 import HtmlContent from "./HtmlContent";
@@ -687,18 +688,8 @@ const OpenTicket: React.FC<TicketDialogProps> = ({
                   {TICKET_PRIORITIES.map((p) => <MenuItem key={p} value={p}><PrioritySignal priority={p} /></MenuItem>)}
                 </TextField>
               </Stack>
-              <TextField disabled={fieldDisabled}
-                select
-                label="Assignee"
-                size="small"
-                fullWidth
-                value={assigneeId === "" || assignees.some((assignee) => assignee.id === assigneeId) ? assigneeId : ""}
-                onChange={(e) => saveAssignee(e.target.value === "" ? "" : Number(e.target.value))}>
-                <MenuItem value="">Unassigned</MenuItem>
-                {assignees.map((a) => (
-                  <MenuItem key={a.id} value={a.id}>{a.displayName || a.username} · {a.role}</MenuItem>
-                ))}
-              </TextField>
+              <AssigneeSelect value={assigneeId} people={assignees} disabled={fieldDisabled}
+                currentUserId={currentUser?.id} savedName={full?.assignee || ticket.assignee} onChange={saveAssignee} />
               <TextField disabled={fieldDisabled}
                 select
                 label="Team / queue"

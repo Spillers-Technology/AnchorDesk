@@ -23,7 +23,8 @@ async function check(width, javaScriptEnabled = true) {
     const request = route.request();
     const url = request.url();
     if (request.method() !== "GET" || url.includes("/api/")) errors.push(url);
-    if (!request.isNavigationRequest() && request.frame().parentFrame() && !url.startsWith(root + "assets/ticket.")) errors.push(url);
+    if (!request.isNavigationRequest() && request.frame().parentFrame() && !url.startsWith(root + "assets/ticket.")
+      && ![root + "assets/jess.svg", root + "assets/priya.svg"].includes(url)) errors.push(url);
     if (!url.startsWith(root)) return route.abort();
     const file = url.slice(root.length) || "index.html";
     return route.fulfill({ path: path.join(repoRoot, "docs", file) });
@@ -79,6 +80,12 @@ async function check(width, javaScriptEnabled = true) {
     const narrow = await button("Details").isVisible();
     if (narrow) await button("Details").click();
     assert.equal(await status.evaluate(el => getComputedStyle(el.parentElement).textDecorationLine), "none");
+    const owner = ticket.locator("#assign");
+    await owner.locator("img").evaluate(img => img.decode());
+    await owner.click();
+    await ticket.getByRole("button", { name: /Priya Shah/ }).click();
+    assert.match(await owner.innerText(), /Priya Shah/);
+    await owner.locator("img").evaluate(img => img.decode());
     await status.selectOption("Resolved");
     await ticket.getByLabel("Verify failover").check();
     if (narrow) await button("Done").click();
@@ -88,6 +95,7 @@ async function check(width, javaScriptEnabled = true) {
     await ticket.getByText(original, { exact: true }).waitFor();
     assert.equal(await ticket.locator("li").count(), 3);
     assert.equal(await status.inputValue(), "In Progress");
+    assert.match(await owner.textContent(), /Jess Spillers/);
     assert.equal(await ticket.locator("#total").textContent(), "35m");
     assert.equal(await ticket.getByLabel("Verify failover").isChecked(), false);
     await page.locator("#views").scrollIntoViewIfNeeded();

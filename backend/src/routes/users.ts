@@ -24,6 +24,8 @@ import {
 } from '../services/auth/authConfig';
 import { resetOidcCache } from '../services/auth/oidcService';
 import { resetSamlCache } from '../services/auth/samlService';
+import { getPortal } from '../services/settingsService';
+import { portalProfileAvatarUrl } from '../services/portalProfileAvatar';
 
 interface IdParam {
   id: string;
@@ -40,8 +42,16 @@ export async function userRoutes(server: FastifyInstance) {
   // Assignable users (admins + technicians) for the ticket assignee picker.
   // Authenticated but not admin-only — any user can see who a ticket can go to.
   server.get('/assignees', async (_req, reply) => {
-    const users = await userRepo.listAssignable();
-    return reply.send(users.map((u) => ({ id: u.id, username: u.username, displayName: u.displayName, role: u.role })));
+    const [users, portal] = await Promise.all([userRepo.listAssignable(), getPortal()]);
+    // Use the same revocable image URL as portal replies. Never return the
+    // profile itself, a storage key or a private upload's URL in this list.
+    return reply.header('Cache-Control', 'no-store').send(users.map(({ id, username, displayName, role, portalProfile }) => ({
+      id, username, displayName, role,
+      avatarUrl: portal.technicianIdentity === 'named' && portalProfile?.optedIn
+        && portalProfile.avatarStorageKey && portalProfile.avatarContentType
+        ? portalProfileAvatarUrl(id, portalProfile.avatarStorageKey)
+        : null,
+    })));
   });
 
   // ─── Users ────────────────────────────────────────────────────────────────
