@@ -93,6 +93,9 @@ jobs:
         # after the job either way.
         run: nohup npm run dev -- --port 5173 --strictPort > "$RUNNER_TEMP/vite-dev.log" 2>&1 &
 
+      - name: Exercise the ticket editor on desktop and phone
+        run: node docs/scripts/check-ticket-workspace.mjs
+
       - name: Run mobile overflow matrix
         run: node docs/scripts/capture-mobile-media.mjs
 
@@ -103,6 +106,7 @@ jobs:
           name: mobile-ticket-screenshots
           path: |
             ${{ env.ANCHORDESK_CAPTURE_OUT }}/mobile-*-ticket.jpg
+            ${{ env.ANCHORDESK_CAPTURE_OUT }}/mobile-*-ticket-*.jpg
             ${{ env.ANCHORDESK_CAPTURE_OUT }}/mobile-*-admin-projects.jpg
             ${{ env.ANCHORDESK_CAPTURE_OUT }}/mobile-*-welcome-email.jpg
             ${{ env.ANCHORDESK_CAPTURE_OUT }}/mobile-*-projects.jpg

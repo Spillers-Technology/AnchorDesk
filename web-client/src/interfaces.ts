@@ -26,6 +26,8 @@ export interface Note {
   authorId: string;
   authorName: string;
   type: "note" | "timeEntry" | "email";
+  visibility?: "internal" | "public";
+  locked?: boolean;
   timeStart?: string;
   timeStop?: string;
   minutes?: number;

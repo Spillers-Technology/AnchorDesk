@@ -7,6 +7,8 @@ import {
   Typography,
   IconButton,
   Paper,
+  MenuItem,
+  Select,
   Chip,
   Button,
   Stack,
@@ -23,7 +25,11 @@ import { isRichTextEmpty, toEditorHtml } from "../html";
 import HtmlContent from "./HtmlContent";
 import RichTextEditor from "./RichTextEditor";
 
+import { useTicketDraft } from "./TicketDrafts";
+
 interface NotesSectionProps {
+  historyAction?: React.ReactNode;
+  history?: React.ReactNode;
   notes: Note[];
   sortAscending: boolean;
   toggleSort: () => void;
@@ -35,7 +41,7 @@ interface NotesSectionProps {
 }
 
 const NotesSection: React.FC<NotesSectionProps> = ({
-  notes,
+  notes, historyAction, history,
   sortAscending,
   toggleSort,
   canEditNote,
@@ -46,7 +52,10 @@ const NotesSection: React.FC<NotesSectionProps> = ({
   const [savingNote, setSavingNote] = useState<string | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
 
-  const sortedNotes = [...notes].sort((a, b) => {
+  const [filter, setFilter] = useState("all");
+  useTicketDraft(Object.keys(editingNotes).length > 0);
+
+  const sortedNotes = notes.filter((note) => filter === "all" || note.type === filter).sort((a, b) => {
     const dateA = new Date(a.dateCreated).getTime();
     const dateB = new Date(b.dateCreated).getTime();
     return sortAscending ? dateA - dateB : dateB - dateA;
@@ -88,24 +97,26 @@ const NotesSection: React.FC<NotesSectionProps> = ({
 
   return (
     <Box>
-      <Box
-        sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 2 }}
-      >
-        <Typography
-          variant="h6"
-          onClick={toggleSort}
-          sx={{ cursor: "pointer", display: "flex", alignItems: "center" }}
-        >
-          Activity
-          {sortAscending ? (
-            <ArrowUpward fontSize="small" />
-          ) : (
-            <ArrowDownward fontSize="small" />
-          )}
-        </Typography>
-      </Box>
+      <Stack direction="row" spacing={0.5} useFlexGap sx={{ alignItems: "center", mb: 1, flexWrap: "wrap" }}>
+        <Typography variant="subtitle1" sx={{ flexGrow: 1, fontWeight: 700 }}>Activity</Typography>
+        <Select size="small" variant="standard" disableUnderline value={filter}
+          inputProps={{ "aria-label": "Filter activity" }} sx={{ minHeight: 40, fontSize: 14 }}
+          onChange={(event) => setFilter(event.target.value)}>
+          <MenuItem value="all">All ({notes.length})</MenuItem>
+          <MenuItem value="note">Notes</MenuItem>
+          <MenuItem value="email">Email</MenuItem>
+          <MenuItem value="timeEntry">Time</MenuItem>
+        </Select>
+        <Tooltip title={sortAscending ? "Oldest first · reverse order" : "Newest first · reverse order"}>
+          <IconButton aria-label={sortAscending ? "Show newest first" : "Show oldest first"} onClick={toggleSort}>
+            {sortAscending ? <ArrowUpward fontSize="small" /> : <ArrowDownward fontSize="small" />}
+          </IconButton>
+        </Tooltip>
+        {historyAction}
+      </Stack>
+      {history}
       {editError && <Alert severity="error" sx={{ mb: 1 }}>{editError}</Alert>}
-      {notes.length > 0 ? (
+      {sortedNotes.length > 0 ? (
         <List
           disablePadding
           sx={{
@@ -130,8 +141,8 @@ const NotesSection: React.FC<NotesSectionProps> = ({
                 alignItems="flex-start"
                 sx={{ pl: 3, pr: 0, py: 1.5, position: "relative", borderBottom: 1, borderColor: "divider", "&:before": { content: '""', position: "absolute", left: 2, top: 23, width: 12, height: 12, borderRadius: "50%", bgcolor: note.type === "timeEntry" ? "secondary.main" : "primary.main", border: 2, borderColor: "background.paper", zIndex: 1 } }}
               >
-                <Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ width: "100%" }}>
-                  <Box sx={{ width: { sm: 145 }, flexShrink: 0 }}>
+                <Stack direction={{ xs: "column", sm: "row" }} spacing={{ xs: 0.75, sm: 2 }} sx={{ width: "100%", minWidth: 0 }}>
+                  <Box sx={{ width: { sm: 126 }, flexShrink: 0, pr: { xs: 4, sm: 0 } }}>
                     <Typography variant="body2" sx={{ color: "text.secondary" }}>
                       {new Date(note.dateCreated).toLocaleTimeString()}{" "}
                       {new Date(note.dateCreated).toLocaleDateString()}
@@ -151,7 +162,7 @@ const NotesSection: React.FC<NotesSectionProps> = ({
                     <Typography variant="body2" sx={{ color: "text.secondary" }}>
                       {note.type === "timeEntry"
                         ? `Time: ${note.minutes != null ? `${note.minutes}m` : `${note.timeStart} - ${note.timeStop}`}`
-                        : "Note"}
+                        : note.visibility === "public" ? "Customer-visible note" : note.visibility === "internal" ? "Internal note" : "Note"}
                     </Typography>
                   </Box>
                   <Box sx={{ flexGrow: 1, minWidth: 0 }}>
@@ -190,7 +201,7 @@ const NotesSection: React.FC<NotesSectionProps> = ({
                   </Box>
                   {canEditNote(note) && editingNotes[note.id] === undefined && (
                     <Tooltip title="Edit note">
-                      <IconButton aria-label="Edit note" onClick={() => handleEditNote(note)}>
+                      <IconButton sx={{ position: { xs: "absolute", sm: "static" }, top: 4, right: 0, alignSelf: "flex-start" }} aria-label="Edit note" onClick={() => handleEditNote(note)}>
                         <Edit />
                       </IconButton>
                     </Tooltip>
@@ -202,7 +213,7 @@ const NotesSection: React.FC<NotesSectionProps> = ({
         </List>
       ) : (
         <Typography variant="body2" color="textSecondary">
-          No activity yet on this ticket.
+          {notes.length ? "No matching activity." : "No activity yet on this ticket."}
         </Typography>
       )}
     </Box>

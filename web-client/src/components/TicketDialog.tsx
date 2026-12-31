@@ -20,8 +20,6 @@ import {
   Tooltip,
   Autocomplete,
   Divider,
-  ToggleButton,
-  ToggleButtonGroup,
   Checkbox,
   FormControlLabel,
   CircularProgress,
@@ -35,14 +33,10 @@ import TerminalIcon from "@mui/icons-material/Terminal";
 import BusinessIcon from "@mui/icons-material/Business";
 import CalendarTodayIcon from "@mui/icons-material/CalendarToday";
 import SyncIcon from "@mui/icons-material/Sync";
-import EmailIcon from "@mui/icons-material/Email";
 import DownloadIcon from "@mui/icons-material/Download";
-import NoteAddIcon from "@mui/icons-material/NoteAdd";
 import HistoryIcon from "@mui/icons-material/History";
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
+import TicketHierarchy from "./TicketHierarchy";
 import MergeIcon from "@mui/icons-material/Merge";
-import LockIcon from "@mui/icons-material/Lock";
-import NorthEastIcon from "@mui/icons-material/NorthEast";
 import { Ticket, Note } from "../interfaces";
 import NotesSection from "./NotesSection";
 import ChecklistSection from "./ChecklistSection";
@@ -64,18 +58,19 @@ import { useIsPhone } from "../theme/useIsPhone";
 import TicketHistory from "./TicketHistory";
 import MergeTicketDialog from "./MergeTicketDialog";
 import ConfirmDialog from "./admin/ConfirmDialog";
+import TicketWorkspace from "./TicketWorkspace";
+import TicketTitle from "./TicketTitle";
+import { TicketDrafts, useTicketDraft, useTicketExit } from "./TicketDrafts";
+import { useTicketActivity } from "./useTicketActivity";
 
 interface TicketDialogProps {
   ticket: Ticket;
   open: boolean;
   onClose: () => void;
-  notes: Note[];
   projects?: api.Project[];
   currentUser: any;
   /** Called after a successful edit so the parent list reflects the change. */
   onUpdated?: (field?: string) => void;
-  /** Called after the ticket's notes/timeline change (email sent, time logged). */
-  onNotesChanged?: () => void;
   /** Opens another ticket without leaving the ticket cockpit. */
   onOpenTicket?: (ticketId: number) => void;
   onOpenRollup?: (parentId: number) => void;
@@ -87,24 +82,27 @@ interface ComposePrefill {
   subject?: string;
 }
 
-const TicketDialog: React.FC<TicketDialogProps> = ({
+const OpenTicket: React.FC<TicketDialogProps> = ({
   ticket,
   open,
   onClose,
-  notes,
   projects = [],
   currentUser,
   onUpdated,
-  onNotesChanged,
   onOpenTicket,
   onOpenRollup,
 }) => {
   const isPhone = useIsPhone();
+  const { drafts, leave, confirmation } = useTicketExit();
+  const activity = useTicketActivity(open ? ticket.localId : undefined, !currentUser?.hostedWorkspace);
+  const close = () => leave(onClose);
+  const openRelated = onOpenTicket && ((id: number) => leave(() => onOpenTicket(id)));
+  const openRollup = onOpenRollup && ((id: number) => leave(() => onOpenRollup(id)));
   const [title, setTitle] = useState(ticket.ticketTitle);
   const [priority, setPriority] = useState(ticket.priority);
   const [companyName, setCompanyName] = useState(ticket.company.CompanyName);
   const [status, setStatus] = useState(ticket.status);
-  const [sortAscending, setSortAscending] = useState(true);
+  const [sortAscending, setSortAscending] = useState(false);
   const [devices, setDevices] = useState<any[]>([]);
   const [scriptDevice, setScriptDevice] = useState<any | null>(null);
   const [full, setFull] = useState<Record<string, any> | null>(null);
@@ -125,8 +123,10 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
   const [company, setCompany] = useState<api.Company | null>(null);
   const [contacts, setContacts] = useState<api.Contact[]>([]);
   const [contactId, setContactId] = useState<number | "">("");
-  const [timeMinutes, setTimeMinutes] = useState(0);
-  const [timeEntries, setTimeEntries] = useState<any[]>([]);
+  const [fileError, setFileError] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const filesRequest = React.useRef(0);
   const [attachments, setAttachments] = useState<api.Attachment[]>([]);
   const [allLabels, setAllLabels] = useState<api.Label[]>([]);
   const [liveDevices, setLiveDevices] = useState<
@@ -141,7 +141,12 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
 
   const reloadAttachments = useCallback(() => {
     if (ticket.localId == null) return;
-    api.listAttachments(ticket.localId).then(setAttachments).catch(() => setAttachments([]));
+    const request = ++filesRequest.current;
+    api.listAttachments(ticket.localId).then((files) => {
+      if (request !== filesRequest.current) return;
+      setAttachments(files);
+      setFileError(false);
+    }).catch(() => { if (request === filesRequest.current) setFileError(true); });
   }, [ticket.localId]);
 
   const reloadFull = useCallback(() => {
@@ -154,7 +159,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
           ? next.customFields
           : {}
       );
-    }).catch(() => {});
+    }).catch(() => setLoadError(true));
   }, [ticket.localId]);
 
   const effectiveMergedIntoId =
@@ -194,7 +199,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
     try {
       await api.syncTicket(ticket.localId);
       reloadFull();
-      onNotesChanged?.();
+      void activity.refresh();
       onUpdated?.("sync");
     } catch {
       /* surfaced via the badge on next reload */
@@ -208,7 +213,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
     try {
       await api.resolveTicketConflict(ticket.localId, resolution);
       reloadFull();
-      onNotesChanged?.();
+      void activity.refresh();
       onUpdated?.("sync");
     } catch {
       /* surfaced via the badge on next reload */
@@ -219,11 +224,11 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
 
   const addLabel = async (labelId: number) => {
     if (ticket.localId == null) return;
-    await api.tagTicket(ticket.localId, labelId).then(reloadFull).catch(() => {});
+    await api.tagTicket(ticket.localId, labelId).then(() => { reloadFull(); onUpdated?.("labels"); }).catch(() => setSaveState("error"));
   };
   const removeLabel = async (labelId: number) => {
     if (ticket.localId == null) return;
-    await api.untagTicket(ticket.localId, labelId).then(reloadFull).catch(() => {});
+    await api.untagTicket(ticket.localId, labelId).then(() => { reloadFull(); onUpdated?.("labels"); }).catch(() => setSaveState("error"));
   };
 
   const loadDeviceLive = useCallback(async (deviceId: number, provider?: string) => {
@@ -255,25 +260,11 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
     });
   }, [ticket.localId, loadDeviceLive]);
 
-  const reloadTime = useCallback(() => {
-    if (ticket.localId == null) return;
-    api.getTicketTime(ticket.localId).then((t) => setTimeMinutes(t.minutes)).catch(() => {});
-    api.listNotes(ticket.localId).then((ns) => setTimeEntries((ns as any[]).filter((n) => n.noteType === "time_entry"))).catch(() => {});
-  }, [ticket.localId]);
-
-  const deleteTimeEntry = (noteId: number) => {
-    if (ticket.localId == null) return;
-    api.deleteNote(ticket.localId, noteId).then(() => { reloadTime(); onUpdated?.("time"); }).catch(() => {});
-  };
-  const editTimeEntry = (noteId: number, minutes: number, content: string) => {
-    if (ticket.localId == null) return;
-    api.updateNote(ticket.localId, noteId, { minutes, content }).then(() => { reloadTime(); onUpdated?.("time"); }).catch(() => {});
-  };
-
   // Load the cockpit: full ticket record, linked devices, script jobs, mail,
   // assignable users, and the device pool for linking.
   useEffect(() => {
     if (!open || ticket.localId == null) return;
+    setLoadError(false);
     setFull(null);
     setTitle(ticket.ticketTitle);
     setPriority(ticket.priority);
@@ -302,15 +293,14 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
       );
       setCompany(tt.company ?? null);
       setContactId((tt.contactId as number) ?? "");
-      if (tt.companyId) api.getCompany(tt.companyId).then((c) => setContacts(c.contacts ?? [])).catch(() => setContacts([]));
-    }).catch(() => setFull(null));
+
+    }).catch(() => setLoadError(true));
     if (!currentUser?.hostedWorkspace) {
       reloadDevices();
       api.listTicketScriptJobs(id).then((j) => setJobs(j as any[])).catch(() => setJobs([]));
       api.getMailStatus().then((m) => setMailConfigured(m.configured)).catch(() => setMailConfigured(false));
       api.listDevices({ pageSize: 500 }).then((d) => setAllDevices(d as any[])).catch(() => setAllDevices([]));
     }
-    reloadTime();
     reloadAttachments();
     api.listLabels().then(setAllLabels).catch(() => setAllLabels([]));
     api.listAssignees().then(setAssignees).catch(() => setAssignees([]));
@@ -318,30 +308,39 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
     api.listCustomFields().then(setCustomFieldDefs).catch(() => setCustomFieldDefs([]));
     api.listCompanies().then(setCompanies).catch(() => setCompanies([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, ticket.localId]);
+  }, [open, ticket.localId, retry]);
 
-  // Select (or create) a company on the ticket, then load its contacts.
+  useEffect(() => {
+    let active = true;
+    setContacts([]);
+    if (company) api.getCompany(company.id)
+      .then((result) => { if (active) setContacts(result.contacts ?? []); })
+      .catch(() => { if (active) setContacts([]); });
+    return () => { active = false; };
+  }, [company]);
+
+  // Commit the company before changing contacts or the default email recipient.
   const pickCompany = async (value: api.Company | string | null) => {
     let c: api.Company | null = null;
     if (typeof value === "string") {
       const name = value.trim();
       if (!name) return;
       c = companies.find((x) => x.name.toLowerCase() === name.toLowerCase()) ?? (await api.createCompany({ name }).catch(() => null));
-      if (c && !companies.some((x) => x.id === c!.id)) setCompanies((prev) => [...prev, c!].sort((a, b) => a.name.localeCompare(b.name)));
+      if (!c) { setSaveState("error"); return; }
+      if (!companies.some((x) => x.id === c!.id)) setCompanies((prev) => [...prev, c!].sort((a, b) => a.name.localeCompare(b.name)));
     } else {
       c = value;
     }
+    if (c?.id === company?.id && (c || !companyName)) return;
+    if (!await persist({ companyId: c?.id ?? null, contactId: null })) return;
+    setContacts([]);
     setCompany(c);
     setContactId("");
     setCompanyName(c?.name ?? "");
-    persist({ companyId: c?.id ?? null, contactId: null });
-    if (c) api.getCompany(c.id).then((full) => setContacts(full.contacts ?? [])).catch(() => setContacts([]));
-    else setContacts([]);
   };
 
-  const pickContact = (id: number | "") => {
-    setContactId(id);
-    persist({ contactId: id === "" ? null : id });
+  const pickContact = async (id: number | "") => {
+    if (await persist({ contactId: id === "" ? null : id })) setContactId(id);
   };
 
   const selectedContact = contacts.find((c) => c.id === contactId) ?? null;
@@ -373,28 +372,17 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
     if (c) {
       const full = await api.getCompany(company.id).catch(() => null);
       setContacts(full?.contacts ?? [...contacts, c]);
-      pickContact(c.id);
-    }
+      void pickContact(c.id);
+    } else setSaveState("error");
   };
 
-  const logTime = (minutes: number, note?: string) => {
-    if (ticket.localId == null || minutes <= 0) return;
-    api.logTicketTime(ticket.localId, minutes, note).then(() => { reloadTime(); onUpdated?.("time"); }).catch(() => {});
-  };
-  const logTimeRange = (start: string, stop: string, note?: string) => {
-    if (ticket.localId == null) return;
-    api.logTicketTimeRange(ticket.localId, start, stop, note).then(() => { reloadTime(); onUpdated?.("time"); }).catch(() => {});
-  };
-
-  const saveAssignee = (id: number | "") => {
-    setAssigneeId(id);
+  const saveAssignee = async (id: number | "") => {
     const u = assignees.find((a) => a.id === id);
-    persist({ assigneeId: id === "" ? null : id, assignee: u ? (u.displayName || u.username) : null });
+    if (await persist({ assigneeId: id === "" ? null : id, assignee: u ? (u.displayName || u.username) : null })) setAssigneeId(id);
   };
 
-  const saveTeam = (id: number | "") => {
-    setTeamId(id);
-    persist({ teamId: id === "" ? null : id });
+  const saveTeam = async (id: number | "") => {
+    if (await persist({ teamId: id === "" ? null : id })) setTeamId(id);
   };
 
   const saveDueAt = async (value: string) => {
@@ -407,8 +395,9 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
     let normalized = value;
     if (def.type === "number" && value !== "" && value != null) normalized = Number(value);
     if (value === "" || value === undefined) normalized = null;
+    if (normalized === (full?.customFields?.[def.key] ?? null)) return;
     const ok = await persist({ customFields: { [def.key]: normalized } });
-    if (!ok) reloadFull();
+    if (!ok) setCustomValues((values) => ({ ...values, [def.key]: full?.customFields?.[def.key] }));
   };
 
   const linkDevice = async () => {
@@ -473,7 +462,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
     const ok = await persist({ priority: p });
     if (!ok) setPriority(previous);
   };
-  const canEditNote = (note: Note) => note.type === "note" && !!currentUser?.canWrite;
+  const canEditNote = (note: Note) => note.type === "note" && !note.locked && !!currentUser?.canWrite;
 
   const createTicketNote = async (html: string, visibleToCustomer: boolean) => {
     if (ticket.localId == null) return;
@@ -483,7 +472,9 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
       noteType: "note",
       visibility: visibleToCustomer ? "public" : "internal",
     });
-    onNotesChanged?.();
+    void activity.refresh();
+    setShowHistory(false);
+    setSortAscending(false);
   };
 
   const editTicketNote = async (note: Note, html: string) => {
@@ -493,7 +484,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
       content: htmlToPlainText(html) || "Note",
       htmlContent: html,
     });
-    onNotesChanged?.();
+    void activity.refresh();
   };
 
   const source = String(full?.source ?? "local");
@@ -510,15 +501,28 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
   const resolutionDueAt = full ? full.dueAt ?? full.resolutionDueAt : ticket.dueAt ?? ticket.resolutionDueAt;
   const formatDeadline = (value?: string | null) => value ? new Date(value).toLocaleString() : "—";
   const hasIntegrations = source !== "local" || devices.length > 0 || jobs.length > 0;
-  const relationParent = (full?.parent ?? null) as RelatedTicketSummary | null;
-  const relationChildren = (Array.isArray(full?.children) ? full.children : []) as RelatedTicketChild[];
-  const doneChildren = relationChildren.filter((child) => isDoneStatus(child.status)).length;
-  const canMutate = currentUser?.canWrite !== false;
+  const relationParent = full?.parent ?? null;
+  const relationChildren = Array.isArray(full?.children) ? full.children : [];
+  const canWrite = !!currentUser?.canWrite && ticket.localId != null;
+  const canMutate = canWrite && !!full;
+  const fieldDisabled = !canMutate || saveState === "saving";
+
+  const showScopeWarning = full?.syncState === "detached" || !!full?.syncScopePinned;
+  const scope = !currentUser?.hostedWorkspace && full && ticket.localId != null && effectiveMergedIntoId == null && (
+    <SyncScopeBar
+      ticketId={ticket.localId}
+      ticket={full}
+      canMutate={canMutate}
+      onChanged={() => { reloadFull(); void activity.refresh(); onUpdated?.("sync"); }}
+    />
+  );
 
   const handleMerged = (updated: api.RelatedTicketRecord, target: api.MergeTicketSummary) => {
     setFull((current) => (current ? { ...current, ...updated } : updated));
     setMergedInto(target);
     setMergeOpen(false);
+    void activity.refresh();
+    reloadAttachments();
     onUpdated?.("merge");
   };
 
@@ -531,6 +535,8 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
       setFull((current) => (current ? { ...current, ...updated } : updated));
       setMergedInto(null);
       setConfirmUnmerge(false);
+      void activity.refresh();
+      reloadAttachments();
       onUpdated?.("unmerge");
     } catch (error) {
       setRelationError(apiErrorMessage(error));
@@ -541,14 +547,19 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="lg" fullScreen={isPhone}>
+    <TicketDrafts value={drafts}>
+    <Dialog open={open} onClose={close} fullWidth maxWidth="lg" fullScreen={isPhone}
+      aria-label={`Ticket #${ticket.ticketnumber} · ${title}`}
+      slotProps={{ paper: { sx: { height: "100%", minHeight: 0 } } }}>
+      {confirmation}
       {/* Header band */}
-      <Box sx={(theme) => ({ background: `linear-gradient(135deg, ${theme.palette.primary.dark} 0%, ${theme.palette.primary.main} 58%, ${theme.palette.secondary.main} 100%)`, color: theme.palette.primary.contrastText, px: { xs: 2, md: 3 }, py: { xs: 1.5, md: 2 } })}>
+      <Box sx={(theme) => ({ background: `linear-gradient(135deg, ${theme.palette.primary.dark} 0%, ${theme.palette.primary.main} 58%, ${theme.palette.secondary.main} 100%)`, color: theme.palette.primary.contrastText, px: { xs: 1.5, md: 2.5 }, py: 1.25, maxHeight: "38%", overflowY: "auto", flexShrink: 0 })}>
         <Stack
           direction="row"
           sx={{
             alignItems: "flex-start",
-            justifyContent: "space-between"
+            justifyContent: "space-between",
+            position: "relative"
           }}>
           <Box sx={{ minWidth: 0, flex: 1 }}>
             {/* Wraps: on phones the ticket number, provenance, sync state and SLA
@@ -560,6 +571,8 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
               sx={{
                 alignItems: "center",
                 flexWrap: "wrap",
+                pr: { xs: 11, sm: 0 },
+                "& .MuiChip-outlined": { bgcolor: "background.paper" },
                 rowGap: 0.75,
                 mb: 0.5
               }}>
@@ -581,28 +594,23 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
                 status={status}
               />
             </Stack>
-            <Typography variant="h5" noWrap={!isPhone} sx={{ fontWeight: 700 }}>{title || "(untitled)"}</Typography>
-            <Typography variant="body2" sx={{ opacity: 0.85 }}>{companyName || "No company"}</Typography>
-            {(full?.labels ?? []).length > 0 && (
-              <Stack
-                direction="row"
-                spacing={0.5}
-                useFlexGap
-                sx={{
-                  flexWrap: "wrap",
-                  mt: 0.5
-                }}>
-                {(full?.labels ?? []).map((tl: any) => (
-                  <Chip key={tl.label.id} size="small" label={tl.label.name}
-                    sx={{ bgcolor: tl.label.color, color: "#fff", height: 20 }} />
-                ))}
-              </Stack>
-            )}
+            <TicketTitle title={title} onSave={canMutate ? async (value) => {
+              const ok = await persist({ title: value });
+              if (ok) setTitle(value);
+              return ok;
+            } : undefined} />
+            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+              <Typography variant="body2" sx={{ opacity: 0.9, overflowWrap: "anywhere" }}>{companyName || "No company"}</Typography>
+              {(full?.labels ?? []).map((tl: any) => (
+                <Chip key={tl.label.id} size="small" label={tl.label.name}
+                  sx={{ bgcolor: tl.label.color, color: "#fff", height: 20 }} />
+              ))}
+            </Stack>
           </Box>
           <Stack direction="row" spacing={1} sx={{
-            alignItems: "center"
+            alignItems: "center", position: { xs: "absolute", sm: "static" }, top: -6, right: -4
           }}>
-            <SaveStatus state={saveState} />
+            <Box role="status" sx={{ display: { xs: "none", sm: "block" } }}><SaveStatus state={saveState} /></Box>
             {ticket.localId != null && (
               <Tooltip title="Download ticket (printable)">
                 <IconButton sx={{ color: "inherit" }} onClick={() => window.open(api.ticketExportUrl(ticket.localId!), "_blank")}>
@@ -610,80 +618,243 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
                 </IconButton>
               </Tooltip>
             )}
-            <IconButton onClick={onClose} sx={{ color: "inherit" }}><Close /></IconButton>
+            <IconButton aria-label="Close ticket" onClick={close} sx={{ color: "inherit" }}><Close /></IconButton>
           </Stack>
         </Stack>
       </Box>
-      <DialogContent dividers sx={{ bgcolor: "background.default", p: { xs: 1.5, md: 2 } }}>
-        {effectiveMergedIntoId != null && (
-          <Alert
-            severity="warning"
-            sx={{
-              mb: 2,
-              "& .MuiAlert-message": { width: "100%" },
-            }}
-          >
-            <Stack
-              direction={{ xs: "column", sm: "row" }}
-              spacing={1}
-              sx={{ alignItems: { xs: "flex-start", sm: "center" }, justifyContent: "space-between" }}
-            >
-              <Box sx={{ minWidth: 0 }}>
-                <Typography variant="subtitle2">
-                  Merged into {mergedInto ? `#${mergedInto.ticketNumber}` : "another ticket"}
-                </Typography>
-                {mergedInto?.title && (
-                  <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>{mergedInto.title}</Typography>
-                )}
-              </Box>
-              <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-                <Button
-                  color="inherit"
+      {loadError && (
+        <Alert severity="error" action={<Button onClick={() => setRetry((value) => value + 1)}>Retry</Button>}>
+          Couldn’t load ticket details.
+        </Alert>
+      )}
+      {saveState === "error" && <Alert severity="error" onClose={() => setSaveState("idle")}>Couldn’t save ticket changes.</Alert>}
+      <TicketWorkspace
+        ticketId={ticket.localId}
+        canWrite={canWrite}
+        mailConfigured={mailConfigured}
+        activity={activity}
+        attachments={attachments}
+        filesError={fileError && <Alert severity="error" action={<Button onClick={reloadAttachments}>Retry</Button>}>Couldn’t load attachments.</Alert>}
+        onSaveNote={createTicketNote}
+        onTimeChanged={() => { void activity.refresh(); onUpdated?.("time"); }}
+        onFilesChanged={reloadAttachments}
+        onEmail={() => setCompose({ to: defaultRecipient })}
+        linkedCount={relationChildren.length + (relationParent ? 1 : 0)}
+        hierarchy={
+          <>
+            {relationError && <Alert severity="error" sx={{ mb: 2 }}>{relationError}</Alert>}
+            {ticket.localId != null && effectiveMergedIntoId == null && (
+              <TicketHierarchy
+                ticketId={ticket.localId}
+                parent={relationParent}
+                children={relationChildren}
+                canWrite={canMutate}
+                onOpenTicket={openRelated}
+                onOpenRollup={openRollup}
+                onChanged={() => {
+                  reloadFull();
+                  onUpdated?.("parentId");
+                }}
+                onError={setRelationError}
+              />
+            )}
+            {ticket.localId != null && effectiveMergedIntoId == null && canMutate && (
+              <Button color="warning" startIcon={<MergeIcon />} onClick={() => setMergeOpen(true)}>
+                Merge
+              </Button>
+            )}
+            {effectiveMergedIntoId != null && <Typography variant="body2">Merged into #{mergedInto?.ticketNumber ?? effectiveMergedIntoId}</Typography>}
+          </>
+        }
+        checklist={ticket.localId != null && <ChecklistSection ticketId={ticket.localId} canWrite={canWrite} />}
+        details={
+          <>
+            <Stack spacing={1.5}>
+              {/* Status + priority share a row — both are short and read at a glance. */}
+              <Stack direction="row" spacing={1}>
+                <TextField disabled={fieldDisabled} select label="Status" size="small" fullWidth value={status}
+                  onChange={(e) => handleStatus(e.target.value)}
+                  slotProps={{
+                    select: { renderValue: (value) => <StatusSignal status={String(value)} /> }
+                  }}>
+                  {TICKET_STATUSES.map((s) => <MenuItem key={s} value={s}><StatusSignal status={s} /></MenuItem>)}
+                </TextField>
+                <TextField disabled={fieldDisabled} select label="Priority" size="small" fullWidth value={priority || "Medium"}
+                  onChange={(e) => handlePriority(e.target.value)}
+                  slotProps={{
+                    select: { renderValue: (value) => <PrioritySignal priority={String(value)} /> }
+                  }}>
+                  {TICKET_PRIORITIES.map((p) => <MenuItem key={p} value={p}><PrioritySignal priority={p} /></MenuItem>)}
+                </TextField>
+              </Stack>
+              <TextField disabled={fieldDisabled}
+                select
+                label="Assignee"
+                size="small"
+                fullWidth
+                value={assigneeId === "" || assignees.some((assignee) => assignee.id === assigneeId) ? assigneeId : ""}
+                onChange={(e) => saveAssignee(e.target.value === "" ? "" : Number(e.target.value))}>
+                <MenuItem value="">Unassigned</MenuItem>
+                {assignees.map((a) => (
+                  <MenuItem key={a.id} value={a.id}>{a.displayName || a.username} · {a.role}</MenuItem>
+                ))}
+              </TextField>
+              <TextField disabled={fieldDisabled}
+                select
+                label="Team / queue"
+                size="small"
+                fullWidth
+                value={teamId === "" || teams.some((team) => team.id === teamId) ? teamId : ""}
+                onChange={(e) => saveTeam(e.target.value === "" ? "" : Number(e.target.value))}>
+                <MenuItem value="">No team</MenuItem>
+                {teams.map((team) => (
+                  <MenuItem key={team.id} value={team.id}>
+                    {team.name}{team._count ? ` · ${team._count.tickets} tickets` : ""}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <Divider />
+              <Autocomplete disabled={fieldDisabled}
+                size="small"
+                freeSolo
+                options={companies}
+                getOptionLabel={(c) => (typeof c === "string" ? c : c.name)}
+                value={company}
+                onChange={(_e, v) => pickCompany(v)}
+                renderInput={(params) => <TextField {...params} label="Company" placeholder="Search or type to add…" />}
+              />
+              {company && (
+                <>
+                  <Autocomplete disabled={fieldDisabled}
+                    size="small"
+                    freeSolo
+                    options={contacts}
+                    value={selectedContact}
+                    getOptionLabel={(c) => (typeof c === "string" ? c : c.name)}
+                    isOptionEqualToValue={(o, v) => typeof o !== "string" && typeof v !== "string" && o.id === v.id}
+                    onChange={(_e, v) => pickContactValue(v)}
+                    renderOption={(props, c) => {
+                      const { key, ...rest } = props as { key?: React.Key };
+                      return (
+                        <li key={key ?? c.id} {...rest}>
+                          <Box>
+                            <Typography variant="body2">
+                              {c.name}{c.isPrimary ? " · Primary" : ""}
+                            </Typography>
+                            {(c.title || c.email) && (
+                              <Typography variant="caption" sx={{
+                                color: "text.secondary"
+                              }}>
+                                {[c.title, c.email].filter(Boolean).join(" · ")}
+                              </Typography>
+                            )}
+                          </Box>
+                        </li>
+                      );
+                    }}
+                    renderInput={(params) => (
+                      <TextField {...params} label="Contact" placeholder="Search or type to add…" />
+                    )}
+                  />
+                  {selectedContact && (selectedContact.email || selectedContact.phone) && (
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: "text.secondary",
+                        mt: -0.75,
+                        ml: 0.5
+                      }}>
+                      {[selectedContact.email, selectedContact.phone].filter(Boolean).join(" · ")}
+                    </Typography>
+                  )}
+                </>
+              )}
+              <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>
+                <TextField disabled={fieldDisabled}
+                  label="Manual deadline"
+                  type="datetime-local"
                   size="small"
-                  disabled={!onOpenTicket}
-                  onClick={() => onOpenTicket?.(effectiveMergedIntoId)}
-                >
-                  Open survivor
-                </Button>
-                {canMutate && (
-                  <Button color="inherit" size="small" onClick={() => setConfirmUnmerge(true)}>
-                    Unmerge
+                  fullWidth
+                  value={dueAt}
+                  onChange={(event) => setDueAt(event.target.value)}
+                  onBlur={() => { if (dueAt !== toDateTimeLocal(full?.dueAt)) void saveDueAt(dueAt); }}
+                  helperText="Overrides the SLA resolution target; response SLA is unchanged."
+                  slotProps={{ inputLabel: { shrink: true } }}
+                />
+                {dueAt && !fieldDisabled && (
+                  <Button
+                    size="small"
+                    color="inherit"
+                    sx={{ mt: 0.25, px: 0.5, minWidth: 52, whiteSpace: "nowrap" }}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setDueAt("");
+                      void saveDueAt("");
+                    }}
+                  >
+                    Clear
                   </Button>
                 )}
               </Stack>
+              <Box>
+                {(full?.labels ?? []).length > 0 && (
+                  <Stack
+                    direction="row"
+                    spacing={0.5}
+                    useFlexGap
+                    sx={{
+                      flexWrap: "wrap",
+                      mb: 1
+                    }}>
+                    {(full?.labels ?? []).map((tl: any) => (
+                      <Chip key={tl.label.id} size="small" label={tl.label.name}
+                        sx={{ bgcolor: tl.label.color, color: "#fff" }}
+                        onDelete={fieldDisabled ? undefined : () => removeLabel(tl.label.id)} />
+                    ))}
+                  </Stack>
+                )}
+                {(() => {
+                  const available = allLabels.filter((l) => !(full?.labels ?? []).some((tl: any) => tl.label.id === l.id));
+                  return (
+                    <TextField disabled={fieldDisabled}
+                      select
+                      label="Labels"
+                      size="small"
+                      fullWidth
+                      value=""
+                      onChange={(e) => e.target.value !== "" && addLabel(Number(e.target.value))}
+                      slotProps={{
+                        select: { displayEmpty: true, renderValue: () => (available.length ? "Add a label…" : "No labels available") },
+                        inputLabel: { shrink: true }
+                      }}>
+                      {/* Hidden empty option anchors the value="" so MUI doesn't warn. */}
+                      <MenuItem value="" sx={{ display: "none" }} />
+                      {available.map((l) => <MenuItem key={l.id} value={l.id}>{l.name}</MenuItem>)}
+                    </TextField>
+                  );
+                })()}
+              </Box>
+              {customFieldDefs.length > 0 && (
+                <>
+                  <Divider sx={{ my: 0.5 }} />
+                  <Typography variant="caption" sx={{
+                    color: "text.secondary"
+                  }}>Custom fields</Typography>
+                  {customFieldDefs.map((def) => (
+                    <CustomFieldControl disabled={fieldDisabled}
+                      key={def.id}
+                      def={def}
+                      value={customValues[def.key]}
+                      onChange={(value) => setCustomValues((current) => ({ ...current, [def.key]: value }))}
+                      onSave={(value) => saveCustomField(def, value)}
+                    />
+                  ))}
+                </>
+              )}
+              <Divider sx={{ my: 0.5 }} />
+              <MetaRow icon={<BusinessIcon fontSize="small" />} label="Source" value={source} />
+              <MetaRow icon={<CalendarTodayIcon fontSize="small" />} label="Created" value={created} />
             </Stack>
-          </Alert>
-        )}
-        {relationError && <Alert severity="error" sx={{ mb: 2 }}>{relationError}</Alert>}
-        {!currentUser?.hostedWorkspace && ticket.localId != null && effectiveMergedIntoId == null && (
-          <SyncScopeBar
-            ticketId={ticket.localId}
-            ticket={full}
-            canMutate={canMutate}
-            onChanged={() => { reloadFull(); onNotesChanged?.(); onUpdated?.("sync"); }}
-          />
-        )}
-        {effectiveMergedIntoId == null && full?.externalId && (source !== "local" || ["jira", "connectwise"].includes(full?.externalProvider)) && full?.syncState !== "detached" && (
-          <SyncStatusBar
-            state={full?.syncState as string | undefined}
-            provider={externalProvider ?? source}
-            syncing={syncing}
-            onSyncNow={doSyncNow}
-            onResolve={doResolveConflict}
-          />
-        )}
-        <Grid container spacing={2}>
-          {/* Main column */}
-          <Grid size={{ xs: 12, md: 7 }}>
-            <Card>
-              <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-                <Typography variant="subtitle2" gutterBottom sx={{
-                  color: "text.secondary"
-                }}>Description</Typography>
-                <DescriptionEditor value={description} onSave={canMutate ? (v) => persist({ description: v }) : undefined} />
-              </CardContent>
-            </Card>
-
             {(project || contract || (canMutate && projects.some((option) => !option.archived))) && (
               <Card variant="outlined" sx={{ mt: 2 }}>
                 <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
@@ -727,285 +898,8 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
                 </CardContent>
               </Card>
             )}
-
-            {effectiveMergedIntoId == null && (relationParent || relationChildren.length > 0 || canMutate) && (
-              <TicketRelationsCard
-                ticketId={ticket.localId}
-                parent={relationParent}
-                children={relationChildren}
-                doneChildren={doneChildren}
-                canWrite={canMutate}
-                onOpenTicket={onOpenTicket}
-                onOpenRollup={onOpenRollup}
-                onChanged={() => {
-                  reloadFull();
-                  onUpdated?.("parentId");
-                }}
-                onError={setRelationError}
-              />
-            )}
-
-            <Card sx={{ mt: 2 }}>
-              <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-                {ticket.localId != null && <ChecklistSection ticketId={ticket.localId} />}
-                <Stack
-                  direction={{ xs: "column", sm: "row" }}
-                  spacing={1}
-                  sx={{
-                    alignItems: { xs: "stretch", sm: "center" },
-                    justifyContent: "space-between",
-                    mb: 1.5
-                  }}>
-                  <Typography variant="subtitle2" sx={{
-                    color: "text.secondary"
-                  }}>Activity & notes</Typography>
-                  <EmailActionButton
-                    enabled={mailConfigured && ticket.localId != null}
-                    disabledReason={ticket.localId == null ? "Save the ticket before sending email." : "Email is not configured."}
-                    onClick={() => setCompose({ to: defaultRecipient })}
-                  />
-                </Stack>
-                {ticket.localId != null && <AddNoteComposer onSave={createTicketNote} />}
-                <NotesSection
-                  notes={notes}
-                  sortAscending={sortAscending}
-                  toggleSort={() => setSortAscending((s) => !s)}
-                  canEditNote={canEditNote}
-                  currentUser={currentUser}
-                  onEditNote={editTicketNote}
-                  onReply={mailConfigured ? (n) => setCompose({
-                    to: n.emailFrom,
-                    subject: /^re:/i.test(n.subject ?? "") ? n.subject : `Re: ${n.subject ?? title}`,
-                  }) : undefined}
-                />
-                {ticket.localId != null && (
-                  <Box sx={{ mt: 1.5 }}>
-                    <Button
-                      size="small"
-                      color="inherit"
-                      startIcon={<HistoryIcon />}
-                      onClick={() => setShowHistory((visible) => !visible)}
-                      aria-expanded={showHistory}
-                    >
-                      {showHistory ? "Hide revision history" : "Show revision history"}
-                    </Button>
-                    {showHistory && <TicketHistory ticketId={ticket.localId} />}
-                  </Box>
-                )}
-              </CardContent>
-            </Card>
-          </Grid>
-
-          {/* Sidebar */}
-          <Grid size={{ xs: 12, md: 5 }}>
-            <Card>
-              <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-                <Typography variant="subtitle2" gutterBottom sx={{
-                  color: "text.secondary"
-                }}>Details</Typography>
-                <Stack spacing={1.5}>
-                  {/* Status + priority share a row — both are short and read at a glance. */}
-                  <Stack direction="row" spacing={1}>
-                    <TextField select label="Status" size="small" fullWidth value={status}
-                      onChange={(e) => handleStatus(e.target.value)}
-                      slotProps={{
-                        select: { renderValue: (value) => <StatusSignal status={String(value)} /> }
-                      }}>
-                      {TICKET_STATUSES.map((s) => <MenuItem key={s} value={s}><StatusSignal status={s} /></MenuItem>)}
-                    </TextField>
-                    <TextField select label="Priority" size="small" fullWidth value={priority || "Medium"}
-                      onChange={(e) => handlePriority(e.target.value)}
-                      slotProps={{
-                        select: { renderValue: (value) => <PrioritySignal priority={String(value)} /> }
-                      }}>
-                      {TICKET_PRIORITIES.map((p) => <MenuItem key={p} value={p}><PrioritySignal priority={p} /></MenuItem>)}
-                    </TextField>
-                  </Stack>
-                  <InlineEditableText
-                    label="Title"
-                    value={title}
-                    required
-                    onSave={async (v) => {
-                      const ok = await persist({ title: v });
-                      if (ok) setTitle(v);
-                      return ok;
-                    }}
-                  />
-                  <Autocomplete
-                    size="small"
-                    freeSolo
-                    options={companies}
-                    getOptionLabel={(c) => (typeof c === "string" ? c : c.name)}
-                    value={company}
-                    onChange={(_e, v) => pickCompany(v)}
-                    renderInput={(params) => <TextField {...params} label="Company" placeholder="Search or type to add…" />}
-                  />
-                  {company && (
-                    <>
-                      <Autocomplete
-                        size="small"
-                        freeSolo
-                        options={contacts}
-                        value={selectedContact}
-                        getOptionLabel={(c) => (typeof c === "string" ? c : c.name)}
-                        isOptionEqualToValue={(o, v) => typeof o !== "string" && typeof v !== "string" && o.id === v.id}
-                        onChange={(_e, v) => pickContactValue(v)}
-                        renderOption={(props, c) => {
-                          const { key, ...rest } = props as { key?: React.Key };
-                          return (
-                            <li key={key ?? c.id} {...rest}>
-                              <Box>
-                                <Typography variant="body2">
-                                  {c.name}{c.isPrimary ? " · Primary" : ""}
-                                </Typography>
-                                {(c.title || c.email) && (
-                                  <Typography variant="caption" sx={{
-                                    color: "text.secondary"
-                                  }}>
-                                    {[c.title, c.email].filter(Boolean).join(" · ")}
-                                  </Typography>
-                                )}
-                              </Box>
-                            </li>
-                          );
-                        }}
-                        renderInput={(params) => (
-                          <TextField {...params} label="Contact" placeholder="Search or type to add…" />
-                        )}
-                      />
-                      {selectedContact && (selectedContact.email || selectedContact.phone) && (
-                        <Typography
-                          variant="caption"
-                          sx={{
-                            color: "text.secondary",
-                            mt: -0.75,
-                            ml: 0.5
-                          }}>
-                          {[selectedContact.email, selectedContact.phone].filter(Boolean).join(" · ")}
-                        </Typography>
-                      )}
-                    </>
-                  )}
-                  <TextField
-                    select
-                    label="Assignee"
-                    size="small"
-                    fullWidth
-                    value={assigneeId === "" || assignees.some((assignee) => assignee.id === assigneeId) ? assigneeId : ""}
-                    onChange={(e) => saveAssignee(e.target.value === "" ? "" : Number(e.target.value))}>
-                    <MenuItem value="">Unassigned</MenuItem>
-                    {assignees.map((a) => (
-                      <MenuItem key={a.id} value={a.id}>{a.displayName || a.username} · {a.role}</MenuItem>
-                    ))}
-                  </TextField>
-                  <TextField
-                    select
-                    label="Team / queue"
-                    size="small"
-                    fullWidth
-                    value={teamId === "" || teams.some((team) => team.id === teamId) ? teamId : ""}
-                    onChange={(e) => saveTeam(e.target.value === "" ? "" : Number(e.target.value))}>
-                    <MenuItem value="">No team</MenuItem>
-                    {teams.map((team) => (
-                      <MenuItem key={team.id} value={team.id}>
-                        {team.name}{team._count ? ` · ${team._count.tickets} tickets` : ""}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                  <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>
-                    <TextField
-                      label="Manual deadline"
-                      type="datetime-local"
-                      size="small"
-                      fullWidth
-                      value={dueAt}
-                      onChange={(event) => setDueAt(event.target.value)}
-                      onBlur={() => void saveDueAt(dueAt)}
-                      helperText="Overrides the SLA resolution target; response SLA is unchanged."
-                      slotProps={{ inputLabel: { shrink: true } }}
-                    />
-                    {dueAt && (
-                      <Button
-                        size="small"
-                        color="inherit"
-                        sx={{ mt: 0.25, minWidth: 52 }}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => {
-                          setDueAt("");
-                          void saveDueAt("");
-                        }}
-                      >
-                        Clear
-                      </Button>
-                    )}
-                  </Stack>
-                  <Box>
-                    {(full?.labels ?? []).length > 0 && (
-                      <Stack
-                        direction="row"
-                        spacing={0.5}
-                        useFlexGap
-                        sx={{
-                          flexWrap: "wrap",
-                          mb: 1
-                        }}>
-                        {(full?.labels ?? []).map((tl: any) => (
-                          <Chip key={tl.label.id} size="small" label={tl.label.name}
-                            sx={{ bgcolor: tl.label.color, color: "#fff" }}
-                            onDelete={() => removeLabel(tl.label.id)} />
-                        ))}
-                      </Stack>
-                    )}
-                    {(() => {
-                      const available = allLabels.filter((l) => !(full?.labels ?? []).some((tl: any) => tl.label.id === l.id));
-                      return (
-                        <TextField
-                          select
-                          label="Labels"
-                          size="small"
-                          fullWidth
-                          value=""
-                          onChange={(e) => e.target.value !== "" && addLabel(Number(e.target.value))}
-                          slotProps={{
-                            select: { displayEmpty: true, renderValue: () => (available.length ? "Add a label…" : "No labels available") },
-                            inputLabel: { shrink: true }
-                          }}>
-                          {/* Hidden empty option anchors the value="" so MUI doesn't warn. */}
-                          <MenuItem value="" sx={{ display: "none" }} />
-                          {available.map((l) => <MenuItem key={l.id} value={l.id}>{l.name}</MenuItem>)}
-                        </TextField>
-                      );
-                    })()}
-                  </Box>
-                  {customFieldDefs.length > 0 && (
-                    <>
-                      <Divider sx={{ my: 0.5 }} />
-                      <Typography variant="caption" sx={{
-                        color: "text.secondary"
-                      }}>Custom fields</Typography>
-                      {customFieldDefs.map((def) => (
-                        <CustomFieldControl
-                          key={def.id}
-                          def={def}
-                          value={customValues[def.key]}
-                          onChange={(value) => setCustomValues((current) => ({ ...current, [def.key]: value }))}
-                          onSave={(value) => saveCustomField(def, value)}
-                        />
-                      ))}
-                    </>
-                  )}
-                  <Divider sx={{ my: 0.5 }} />
-                  <MetaRow icon={<BusinessIcon fontSize="small" />} label="Source" value={source} />
-                  <MetaRow icon={<CalendarTodayIcon fontSize="small" />} label="Created" value={created} />
-                </Stack>
-              </CardContent>
-            </Card>
-
+            {!showScopeWarning && <Box sx={{ mt: 2 }}>{scope}</Box>}
             <TicketFeedbackCard feedback={Array.isArray(full?.feedback) ? full.feedback : []} />
-
-            {/* Time tracking */}
-            <TimeCard minutes={timeMinutes} entries={timeEntries} onLog={logTime} onLogRange={logTimeRange} onDelete={deleteTimeEntry} onEdit={editTimeEntry} />
-
             {currentUser?.hostedSupport && ticket.localId != null && effectiveMergedIntoId == null && (
               <AttendedSupportCard key={ticket.localId} ticketId={ticket.localId} canRequest={!!currentUser?.attendedScreenView} />
             )}
@@ -1045,7 +939,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
                             </Box>
                             {refs.length === 0 && <Chip size="small" variant="outlined" label={sourceLabel(d.source)} color={sourceColor(d.source)} />}
                             <Tooltip title="Unlink device">
-                              <IconButton size="small" onClick={() => unlinkDevice(d.id)}><Close fontSize="small" /></IconButton>
+                              <IconButton disabled={!canMutate} size="small" onClick={() => unlinkDevice(d.id)}><Close fontSize="small" /></IconButton>
                             </Tooltip>
                           </Stack>
                           {refs.map((ref) => {
@@ -1074,7 +968,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
                                     <IconButton size="small" onClick={() => loadDeviceLive(d.id, ref.provider)}><SyncIcon fontSize="small" /></IconButton>
                                   </Tooltip>
                                   <Tooltip title={`Run script through ${sourceLabel(ref.provider)}`}>
-                                    <IconButton size="small" onClick={() => setScriptDevice({ ...d, scriptProvider: ref.provider })}>
+                                    <IconButton disabled={!canMutate} size="small" onClick={() => setScriptDevice({ ...d, scriptProvider: ref.provider })}>
                                       <TerminalIcon fontSize="small" />
                                     </IconButton>
                                   </Tooltip>
@@ -1088,7 +982,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
                     })}
                   </Stack>
                 )}
-                {/* Link an existing device to this ticket */}
+                {canMutate && <>
                 <Stack direction="row" spacing={1} sx={{
                   alignItems: "center"
                 }}>
@@ -1135,14 +1029,9 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
                     }
                   />
                 )}
+                </>}
               </CardContent>
             </Card>}
-
-            {/* Attachments */}
-            {ticket.localId != null && (
-              <AttachmentsCard ticketId={ticket.localId} attachments={attachments} onChange={reloadAttachments} />
-            )}
-
             {/* Integration-aware panel */}
             {hasIntegrations && (
               <Card sx={{ mt: 2 }}>
@@ -1159,18 +1048,103 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
                 </CardContent>
               </Card>
             )}
-          </Grid>
-        </Grid>
-      </DialogContent>
-      <DialogActions>
-        {ticket.localId != null && effectiveMergedIntoId == null && canMutate && (
-          <Button color="warning" startIcon={<MergeIcon />} onClick={() => setMergeOpen(true)}>
-            Merge
-          </Button>
-        )}
-        <Box sx={{ flexGrow: 1 }} />
-        <Button onClick={onClose}>Close</Button>
-      </DialogActions>
+          </>
+        }
+        description={
+          <>
+            {effectiveMergedIntoId != null && relationError && <Alert severity="error">{relationError}</Alert>}
+            {effectiveMergedIntoId != null && (
+              <Alert
+                severity="warning"
+                sx={{
+                  mb: 2,
+                  "& .MuiAlert-message": { width: "100%" },
+                }}
+              >
+                <Stack
+                  direction={{ xs: "column", sm: "row" }}
+                  spacing={1}
+                  sx={{ alignItems: { xs: "flex-start", sm: "center" }, justifyContent: "space-between" }}
+                >
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="subtitle2">
+                      Merged into {mergedInto ? `#${mergedInto.ticketNumber}` : "another ticket"}
+                    </Typography>
+                    {mergedInto?.title && (
+                      <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>{mergedInto.title}</Typography>
+                    )}
+                  </Box>
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+                    <Button
+                      color="inherit"
+                      size="small"
+                      disabled={!onOpenTicket}
+                      onClick={() => openRelated?.(effectiveMergedIntoId)}
+                    >
+                      Open survivor
+                    </Button>
+                    {canMutate && (
+                      <Button color="inherit" size="small" onClick={() => setConfirmUnmerge(true)}>
+                        Unmerge
+                      </Button>
+                    )}
+                  </Stack>
+                </Stack>
+              </Alert>
+            )}
+            {showScopeWarning && scope}
+            {canMutate && effectiveMergedIntoId == null && full?.externalId && (source !== "local" || ["jira", "connectwise"].includes(full?.externalProvider)) && full?.syncState !== "detached" && (
+              <SyncStatusBar
+                state={full?.syncState as string | undefined}
+                provider={externalProvider ?? source}
+                syncing={syncing}
+                onSyncNow={doSyncNow}
+                onResolve={doResolveConflict}
+              />
+            )}
+            <Card sx={{ p: 1.75, mb: 1.5 }}>
+              <DescriptionEditor value={description} onSave={canMutate ? (v) => persist({ description: v }) : undefined} />
+            </Card>
+          </>
+        }
+      >
+        <Card sx={{ p: { xs: 1.25, sm: 2 }, overflowWrap: "anywhere" }}>
+          {activity.error && (
+            <Alert severity="error" action={<Button onClick={activity.refresh}>Retry</Button>}>
+              Couldn’t refresh activity. Time totals may be out of date.
+            </Alert>
+          )}
+          {activity.loading ? <Typography role="status">Loading activity…</Typography> : (
+          <>
+            <NotesSection
+              notes={activity.notes}
+              historyAction={ticket.localId != null && (
+                <Tooltip title={showHistory ? "Hide revision history" : "Show revision history"}>
+                  <IconButton
+                    aria-label={showHistory ? "Hide revision history" : "Show revision history"}
+                    aria-expanded={showHistory}
+                    color={showHistory ? "primary" : "default"}
+                    onClick={() => setShowHistory((value) => !value)}
+                  >
+                    <HistoryIcon />
+                  </IconButton>
+                </Tooltip>
+              )}
+              history={showHistory && ticket.localId != null && <TicketHistory ticketId={ticket.localId} />}
+              sortAscending={sortAscending}
+              toggleSort={() => setSortAscending((s) => !s)}
+              canEditNote={canEditNote}
+              currentUser={currentUser}
+              onEditNote={editTicketNote}
+              onReply={canWrite && mailConfigured ? (n) => setCompose({
+                to: n.emailFrom,
+                subject: /^re:/i.test(n.subject ?? "") ? n.subject : `Re: ${n.subject ?? title}`,
+              }) : undefined}
+            />
+          </>
+          )}
+        </Card>
+      </TicketWorkspace>
       {scriptDevice && (
         <RunScriptDialog
           open={!!scriptDevice}
@@ -1188,7 +1162,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
           subject={compose.subject ?? `Re: ${title}`}
           contacts={contacts}
           onClose={() => setCompose(null)}
-          onSent={() => { onNotesChanged?.(); reloadAttachments(); }}
+          onSent={() => { void activity.refresh(); reloadAttachments(); }}
         />
       )}
       {ticket.localId != null && (
@@ -1213,6 +1187,7 @@ const TicketDialog: React.FC<TicketDialogProps> = ({
         onConfirm={() => void unmerge()}
       />
     </Dialog>
+    </TicketDrafts>
   );
 };
 
@@ -1259,21 +1234,6 @@ function TicketFeedbackCard({ feedback }: { feedback: unknown[] }) {
   );
 }
 
-interface RelatedTicketSummary {
-  id: number;
-  ticketNumber: string;
-  title: string;
-  status: string;
-}
-
-interface RelatedTicketChild extends RelatedTicketSummary {
-  priority: string;
-}
-
-function isDoneStatus(status: string): boolean {
-  return status === "Resolved" || status === "Closed" || status === "Deleted";
-}
-
 function apiErrorMessage(error: unknown): string {
   if (error instanceof api.ApiError) {
     try {
@@ -1284,210 +1244,6 @@ function apiErrorMessage(error: unknown): string {
     }
   }
   return error instanceof Error ? error.message : "The relationship could not be updated.";
-}
-
-function TicketRelationsCard({
-  ticketId,
-  parent,
-  children,
-  doneChildren,
-  canWrite,
-  onOpenTicket,
-  onOpenRollup,
-  onChanged,
-  onError,
-}: {
-  ticketId?: number;
-  parent: RelatedTicketSummary | null;
-  children: RelatedTicketChild[];
-  doneChildren: number;
-  canWrite: boolean;
-  onOpenTicket?: (ticketId: number) => void;
-  onOpenRollup?: (parentId: number) => void;
-  onChanged: () => void;
-  onError: (message: string) => void;
-}) {
-  const [parentQuery, setParentQuery] = useState("");
-  const [parentOptions, setParentOptions] = useState<api.MergeTicketSummary[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (!ticketId || parent || parentQuery.trim().length === 0) {
-      setParentOptions([]);
-      setSearching(false);
-      return;
-    }
-    let active = true;
-    setSearching(true);
-    const timer = window.setTimeout(() => {
-      api.searchTickets(parentQuery.trim(), 20)
-        .then((values) => {
-          if (!active) return;
-          const options = values.flatMap((value) => {
-            if (!value || typeof value !== "object") return [];
-            const row = value as Record<string, unknown>;
-            const id = Number(row.id);
-            if (!Number.isInteger(id) || id <= 0 || id === ticketId) return [];
-            return [{
-              id,
-              ticketNumber: String(row.ticketNumber ?? row.id),
-              title: String(row.title ?? ""),
-            }];
-          });
-          setParentOptions(options);
-        })
-        .catch((error) => {
-          if (active) onError(apiErrorMessage(error));
-        })
-        .finally(() => {
-          if (active) setSearching(false);
-        });
-    }, 250);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [onError, parent, parentQuery, ticketId]);
-
-  const saveParent = async (parentId: number | null) => {
-    if (!ticketId) return;
-    setSaving(true);
-    onError("");
-    try {
-      await api.setTicketParent(ticketId, parentId);
-      setParentQuery("");
-      onChanged();
-    } catch (error) {
-      onError(apiErrorMessage(error));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Card sx={{ mb: 2 }}>
-      <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1.5 }}>
-          <AccountTreeIcon fontSize="small" color="action" />
-          <Typography variant="subtitle2" color="text.secondary">Ticket hierarchy</Typography>
-        </Stack>
-
-        <Typography variant="caption" color="text.secondary">Parent</Typography>
-        {parent ? (
-          <Stack
-            direction={{ xs: "column", sm: "row" }}
-            spacing={1}
-            sx={{ alignItems: { xs: "flex-start", sm: "center" }, mt: 0.5, minWidth: 0 }}
-          >
-            <StatusSignal status={parent.status} />
-            <Chip
-              variant="outlined"
-              color="primary"
-              label={`Parent #${parent.ticketNumber} · ${parent.title}`}
-              clickable={Boolean(onOpenTicket)}
-              onClick={onOpenTicket ? () => onOpenTicket(parent.id) : undefined}
-              onDelete={canWrite && !saving ? () => void saveParent(null) : undefined}
-              sx={{
-                minWidth: 0,
-                maxWidth: "100%",
-                "& .MuiChip-label": { overflow: "hidden", textOverflow: "ellipsis" },
-              }}
-            />
-          </Stack>
-        ) : canWrite ? (
-          <Autocomplete
-            size="small"
-            sx={{ mt: 0.5 }}
-            options={parentOptions}
-            inputValue={parentQuery}
-            value={null}
-            loading={searching}
-            filterOptions={(values) => values}
-            getOptionLabel={(option) => `#${option.ticketNumber} · ${option.title}`}
-            isOptionEqualToValue={(option, value) => option.id === value.id}
-            onInputChange={(_event, value, reason) => {
-              if (reason !== "reset") setParentQuery(value);
-            }}
-            onChange={(_event, value) => {
-              if (value) void saveParent(value.id);
-            }}
-            disabled={saving}
-            renderInput={(params) => (
-              <TextField
-                {...params}
-                label="Set parent"
-                placeholder="Search by ticket number or title"
-              />
-            )}
-          />
-        ) : (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>No parent</Typography>
-        )}
-
-        <Divider sx={{ my: 1.5 }} />
-        <Stack
-          direction="row"
-          spacing={1}
-          sx={{ justifyContent: "space-between", alignItems: "center", mb: children.length ? 0.75 : 0 }}
-        >
-          <Typography variant="subtitle2">Children</Typography>
-          <Chip
-            size="small"
-            variant="outlined"
-            label={`${doneChildren} of ${children.length} done`}
-            color={children.length > 0 && doneChildren === children.length ? "success" : "default"}
-          />
-        </Stack>
-        {children.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">No child tickets.</Typography>
-        ) : (
-          <Stack spacing={0.5}>
-            {onOpenRollup && ticketId != null && (
-              <Button variant="outlined" onClick={() => onOpenRollup(ticketId)}>View child rollup</Button>
-            )}
-            {children.map((child) => (
-              <Button
-                key={child.id}
-                color="inherit"
-                disabled={!onOpenTicket}
-                onClick={() => onOpenTicket?.(child.id)}
-                sx={{
-                  justifyContent: "flex-start",
-                  textTransform: "none",
-                  px: 1,
-                  py: 0.75,
-                  minWidth: 0,
-                }}
-              >
-                <Stack
-                  direction={{ xs: "column", sm: "row" }}
-                  spacing={{ xs: 0.5, sm: 1 }}
-                  sx={{ width: "100%", minWidth: 0, alignItems: { xs: "flex-start", sm: "center" } }}
-                >
-                  {/* width:100% is load-bearing at xs: the Stack turns into a
-                      column with flex-start alignment, which sizes this item to
-                      max-content — so a noWrap title would run past the card
-                      edge instead of ellipsizing. */}
-                  <Typography
-                    variant="body2"
-                    noWrap
-                    sx={{ minWidth: 0, width: "100%", flexGrow: 1, textAlign: "left" }}
-                  >
-                    #{child.ticketNumber} · {child.title}
-                  </Typography>
-                  <Stack direction="row" spacing={1.5} sx={{ flex: "0 0 auto" }}>
-                    <StatusSignal status={child.status} />
-                    <PrioritySignal priority={child.priority} />
-                  </Stack>
-                </Stack>
-              </Button>
-            ))}
-          </Stack>
-        )}
-      </CardContent>
-    </Card>
-  );
 }
 
 /**
@@ -1561,11 +1317,13 @@ function SyncStatusBar({
 }
 
 function CustomFieldControl({
+  disabled,
   def,
   value,
   onChange,
   onSave,
 }: {
+  disabled: boolean;
   def: api.CustomFieldDef;
   value: unknown;
   onChange: (value: unknown) => void;
@@ -1576,7 +1334,7 @@ function CustomFieldControl({
       <FormControlLabel
         sx={{ ml: 0 }}
         control={
-          <Checkbox
+          <Checkbox disabled={disabled}
             checked={value === true}
             onChange={(event) => {
               onChange(event.target.checked);
@@ -1591,7 +1349,7 @@ function CustomFieldControl({
 
   if (def.type === "select") {
     return (
-      <TextField
+      <TextField disabled={disabled}
         select
         size="small"
         fullWidth
@@ -1610,7 +1368,7 @@ function CustomFieldControl({
   }
 
   return (
-    <TextField
+    <TextField disabled={disabled}
       size="small"
       fullWidth
       required={def.required}
@@ -1735,258 +1493,6 @@ function RmmLivePanel({
   );
 }
 
-function fmtMinutes(m: number): string {
-  if (m <= 0) return "0m";
-  const h = Math.floor(m / 60);
-  const min = m % 60;
-  return h > 0 ? `${h}h${min ? ` ${min}m` : ""}` : `${min}m`;
-}
-
-interface TimeCardProps {
-  minutes: number;
-  entries: any[];
-  onLog: (m: number, note?: string) => void;
-  onLogRange: (start: string, stop: string, note?: string) => void;
-  onDelete: (noteId: number) => void;
-  onEdit: (noteId: number, minutes: number, content: string) => void;
-}
-
-/** datetime-local value for "now", rounded to the minute, in local time. */
-function nowLocalInput(offsetMinutes = 0): string {
-  const d = new Date(Date.now() + offsetMinutes * 60000);
-  d.setSeconds(0, 0);
-  const tzAdjusted = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
-  return tzAdjusted.toISOString().slice(0, 16);
-}
-
-function TimeCard({ minutes, entries, onLog, onLogRange, onDelete, onEdit }: TimeCardProps) {
-  const [mode, setMode] = useState<"duration" | "range">("duration");
-  const [custom, setCustom] = useState("");
-  const [note, setNote] = useState("");
-  const [start, setStart] = useState(nowLocalInput(-30));
-  const [stop, setStop] = useState(nowLocalInput());
-  const [editing, setEditing] = useState<number | null>(null);
-  const [editMin, setEditMin] = useState("");
-  const presets = [15, 30, 60, 120];
-
-  const startEdit = (e: any) => { setEditing(e.id); setEditMin(String(e.minutes ?? "")); };
-  const commitEdit = (e: any) => { const m = Number(editMin); if (m > 0) onEdit(e.id, m, e.content); setEditing(null); };
-
-  // Live preview of the start/stop window so the duration is obvious before logging.
-  const rangeMinutes = (() => {
-    const a = new Date(start).getTime();
-    const b = new Date(stop).getTime();
-    return a && b && b > a ? Math.round((b - a) / 60000) : 0;
-  })();
-
-  const logRange = () => {
-    if (rangeMinutes <= 0) return;
-    onLogRange(new Date(start).toISOString(), new Date(stop).toISOString(), note);
-    setNote("");
-  };
-
-  return (
-    <Card sx={{ mt: 2 }}>
-      <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-        <Stack
-          direction="row"
-          sx={{
-            alignItems: "baseline",
-            justifyContent: "space-between",
-            mb: 1
-          }}>
-          <Typography variant="subtitle2" sx={{
-            color: "text.secondary"
-          }}>Time logged</Typography>
-          <Typography variant="h5" sx={{ fontWeight: 700 }}>{fmtMinutes(minutes)}</Typography>
-        </Stack>
-
-        <ToggleButtonGroup
-          size="small"
-          exclusive
-          fullWidth
-          value={mode}
-          onChange={(_e, v) => v && setMode(v)}
-          sx={{ mb: 1.5 }}
-        >
-          <ToggleButton value="duration">Duration</ToggleButton>
-          <ToggleButton value="range">Start / Stop</ToggleButton>
-        </ToggleButtonGroup>
-
-        {mode === "duration" ? (
-          <>
-            <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1, mb: 1 }}>
-              {presets.map((p) => (
-                <Button key={p} size="small" variant="outlined" onClick={() => onLog(p)}>+{fmtMinutes(p)}</Button>
-              ))}
-            </Stack>
-            <Stack direction="row" spacing={1} sx={{ mb: entries.length ? 1.5 : 0 }}>
-              <TextField size="small" label="min" type="number" value={custom} onChange={(e) => setCustom(e.target.value)} sx={{ width: 84 }} />
-              <TextField size="small" label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} sx={{ flexGrow: 1 }} />
-              <Button variant="contained" disabled={!Number(custom)} onClick={() => { onLog(Number(custom), note); setCustom(""); setNote(""); }}>Log</Button>
-            </Stack>
-          </>
-        ) : (
-          <Stack spacing={1} sx={{ mb: entries.length ? 1.5 : 0 }}>
-            <Stack direction="row" spacing={1}>
-              <TextField size="small" label="Start" type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)}
-                sx={{ flexGrow: 1 }} slotProps={{
-                inputLabel: { shrink: true }
-              }} />
-              <TextField size="small" label="Stop" type="datetime-local" value={stop} onChange={(e) => setStop(e.target.value)}
-                sx={{ flexGrow: 1 }} slotProps={{
-                inputLabel: { shrink: true }
-              }} />
-            </Stack>
-            <Stack direction="row" spacing={1} sx={{
-              alignItems: "center"
-            }}>
-              <Button size="small" onClick={() => setStop(nowLocalInput())}>Stop = now</Button>
-              <Chip size="small" color={rangeMinutes > 0 ? "primary" : "default"}
-                label={rangeMinutes > 0 ? fmtMinutes(rangeMinutes) : "—"} />
-              <Box sx={{ flexGrow: 1 }} />
-            </Stack>
-            <Stack direction="row" spacing={1}>
-              <TextField size="small" label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} sx={{ flexGrow: 1 }} />
-              <Button variant="contained" disabled={rangeMinutes <= 0} onClick={logRange}>Log</Button>
-            </Stack>
-          </Stack>
-        )}
-        {entries.length > 0 && <Divider sx={{ mb: 1 }} />}
-        <Stack spacing={0.5}>
-          {entries.map((e) => (
-            <Stack key={e.id} direction="row" spacing={1} sx={{
-              alignItems: "center"
-            }}>
-              {editing === e.id ? (
-                <>
-                  <TextField size="small" type="number" value={editMin} onChange={(ev) => setEditMin(ev.target.value)} sx={{ width: 80 }} autoFocus
-                    onKeyDown={(ev) => ev.key === "Enter" && commitEdit(e)} />
-                  <Button size="small" onClick={() => commitEdit(e)}>Save</Button>
-                </>
-              ) : (
-                <>
-                  <Chip size="small" label={fmtMinutes(e.minutes ?? 0)} />
-                  <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-                    <Typography variant="caption" noWrap title={e.content} sx={{
-                      color: "text.secondary"
-                    }}>
-                      {e.author} · {new Date(e.createdAt).toLocaleDateString()}{e.content && ` · ${e.content}`}
-                    </Typography>
-                  </Box>
-                  <IconButton size="small" onClick={() => startEdit(e)}><EditIcon fontSize="small" /></IconButton>
-                  <IconButton size="small" onClick={() => onDelete(e.id)}><Close fontSize="small" /></IconButton>
-                </>
-              )}
-            </Stack>
-          ))}
-        </Stack>
-      </CardContent>
-    </Card>
-  );
-}
-
-function fmtBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
-
-function AttachmentsCard({
-  ticketId,
-  attachments,
-  onChange,
-}: {
-  ticketId: number;
-  attachments: api.Attachment[];
-  onChange: () => void;
-}) {
-  const [progress, setProgress] = useState("");
-  const [uploadError, setUploadError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [dragOver, setDragOver] = useState(false);
-  const inputRef = React.useRef<HTMLInputElement>(null);
-
-  const upload = async (files: FileList | File[]) => {
-    const list = Array.from(files);
-    if (!list.length || busy) return;
-    setUploadError("");
-    setProgress("");
-    setBusy(true);
-    try {
-      await api.uploadAttachments(ticketId, list, setProgress);
-      onChange();
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Upload failed.");
-      onChange();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const remove = async (id: number) => {
-    try { await api.deleteAttachment(id); onChange(); }
-    catch (err) { console.error("delete attachment failed", err); }
-  };
-
-  return (
-    <Card sx={{ mt: 2 }}>
-      <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-        <Typography variant="subtitle2" gutterBottom sx={{
-          color: "text.secondary"
-        }}>
-          Attachments {attachments.length > 0 && `(${attachments.length})`}
-        </Typography>
-        {uploadError && <Alert severity="error">{uploadError}</Alert>}
-        <Stack spacing={1} sx={{ mb: 1.5 }}>
-          {attachments.map((a) => (
-            <Stack key={a.id} direction="row" spacing={1} sx={{
-              alignItems: "center"
-            }}>
-              <Box sx={{ minWidth: 0, flexGrow: 1 }}>
-                <Typography variant="body2" noWrap component="a"
-                  href={api.attachmentDownloadUrl(a.id)} target="_blank" rel="noopener"
-                  sx={{ color: "primary.main", textDecoration: "none" }}>
-                  {a.filename}
-                </Typography>
-                <Typography variant="caption" sx={{
-                  color: "text.secondary"
-                }}>{fmtBytes(a.size)}</Typography>
-              </Box>
-              <Tooltip title="Delete attachment">
-                <IconButton size="small" onClick={() => remove(a.id)}><Close fontSize="small" /></IconButton>
-              </Tooltip>
-            </Stack>
-          ))}
-        </Stack>
-        <Box
-          onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={(e) => { e.preventDefault(); setDragOver(false); upload(e.dataTransfer.files); }}
-          onClick={() => inputRef.current?.click()}
-          sx={{
-            border: "1px dashed",
-            borderColor: dragOver ? "primary.main" : "divider",
-            borderRadius: 1,
-            p: 1.5,
-            textAlign: "center",
-            cursor: "pointer",
-            bgcolor: dragOver ? "action.hover" : "transparent",
-          }}
-        >
-          <Typography variant="caption" sx={{
-            color: "text.secondary"
-          }}>
-            {busy ? (progress || "Uploading…") : "Drop files here or click to upload"}
-          </Typography>
-          <input ref={inputRef} type="file" multiple hidden
-            onChange={(e) => { if (e.target.files) upload(e.target.files); e.target.value = ""; }} />
-        </Box>
-      </CardContent>
-    </Card>
-  );
-}
-
 /** Unobtrusive save-state indicator for the ticket header: shows while a field
  *  edit is in flight, confirms briefly, or flags a failure. */
 function SaveStatus({ state }: { state: "idle" | "saving" | "saved" | "error" }) {
@@ -2014,152 +1520,6 @@ function MetaRow({ icon, label, value }: { icon: React.ReactNode; label: string;
   );
 }
 
-function EmailActionButton({
-  enabled,
-  disabledReason,
-  onClick,
-}: {
-  enabled: boolean;
-  disabledReason: string;
-  onClick: () => void;
-}) {
-  return (
-    <Tooltip title={enabled ? "Send email from this ticket" : disabledReason}>
-      <span>
-        <Button
-          size="small"
-          variant={enabled ? "contained" : "outlined"}
-          startIcon={<EmailIcon />}
-          disabled={!enabled}
-          onClick={onClick}
-        >
-          Send email
-        </Button>
-      </span>
-    </Tooltip>
-  );
-}
-
-function InlineEditableText({
-  label,
-  value,
-  required = false,
-  onSave,
-}: {
-  label: string;
-  value: string;
-  required?: boolean;
-  onSave: (value: string) => Promise<boolean | void> | boolean | void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!editing) setDraft(value);
-  }, [editing, value]);
-
-  const trimmed = draft.trim();
-  const dirty = trimmed !== value;
-  const invalid = required && !trimmed;
-
-  const cancel = () => {
-    setDraft(value);
-    setError(null);
-    setEditing(false);
-  };
-
-  const save = async () => {
-    if (invalid || !dirty) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const ok = await onSave(trimmed);
-      if (ok === false) {
-        setError("Save failed.");
-        return;
-      }
-      setEditing(false);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  if (editing) {
-    return (
-      <Stack spacing={0.75}>
-        <TextField
-          label={label}
-          size="small"
-          fullWidth
-          autoFocus
-          value={draft}
-          error={invalid || !!error}
-          helperText={error}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) => {
-            if (event.key === "Enter") save();
-            if (event.key === "Escape") cancel();
-          }}
-        />
-        <Stack direction="row" spacing={0.5} sx={{
-          justifyContent: "flex-end"
-        }}>
-          <Tooltip title="Cancel edit">
-            <span>
-              <IconButton size="small" aria-label={`Cancel ${label.toLowerCase()} edit`} onClick={cancel} disabled={saving}>
-                <UndoIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title="Save field">
-            <span>
-              <IconButton
-                size="small"
-                color="primary"
-                aria-label={`Save ${label.toLowerCase()}`}
-                onClick={save}
-                disabled={saving || invalid || !dirty}
-              >
-                {saving ? <CircularProgress size={16} /> : <SaveIcon fontSize="small" />}
-              </IconButton>
-            </span>
-          </Tooltip>
-        </Stack>
-      </Stack>
-    );
-  }
-
-  return (
-    <Box>
-      <Typography
-        variant="caption"
-        sx={{
-          color: "text.secondary",
-          display: "block",
-          mb: 0.25
-        }}>
-        {label}
-      </Typography>
-      <Stack direction="row" spacing={1} sx={{
-        alignItems: "flex-start"
-      }}>
-        <Typography variant="body1" sx={{ flexGrow: 1, minWidth: 0, overflowWrap: "anywhere" }}>
-          {value || "—"}
-        </Typography>
-        <Tooltip title={`Edit ${label.toLowerCase()}`}>
-          <IconButton size="small" aria-label={`Edit ${label.toLowerCase()}`} onClick={() => setEditing(true)}>
-            <EditIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-      </Stack>
-    </Box>
-  );
-}
-
 function DescriptionEditor({
   value,
   onSave,
@@ -2176,6 +1536,17 @@ function DescriptionEditor({
 
   const current = richEditor ? sanitizeHtml(value) : value;
   const dirty = draft !== current;
+  useTicketDraft(editing && dirty);
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  const content = React.useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = content.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setClipped(node.scrollHeight > 112));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [editing, preview]);
 
   const startEdit = () => {
     const rich = isRichDescription(value);
@@ -2233,133 +1604,26 @@ function DescriptionEditor({
   }
 
   return (
-    <Stack direction="row" spacing={1} sx={{
-      alignItems: "flex-start"
-    }}>
-      <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-        <HtmlContent value={preview} emptyText="No description." />
+    <>
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 0.5 }}>
+        <Typography variant="subtitle2" color="text.secondary" sx={{ flex: 1 }}>Description</Typography>
+        {clipped && (
+          <Button size="small" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? "Show less" : "Show more"}
+          </Button>
+        )}
+        {onSave && (
+          <IconButton size="small" aria-label="Edit description" onClick={startEdit}>
+            <EditIcon fontSize="small" />
+          </IconButton>
+        )}
+      </Stack>
+      <Box sx={{ maxHeight: clipped && !expanded ? 112 : undefined, overflow: "hidden" }}>
+        <Box ref={content} onFocus={() => setExpanded(true)}>
+          <HtmlContent value={preview} emptyText="No description." />
+        </Box>
       </Box>
-      {onSave && (
-        <Tooltip title="Edit description">
-          <IconButton aria-label="Edit description" onClick={startEdit}>
-            <EditIcon />
-          </IconButton>
-        </Tooltip>
-      )}
-    </Stack>
-  );
-}
-
-function AddNoteComposer({ onSave }: { onSave: (html: string, visibleToCustomer: boolean) => Promise<void> }) {
-  const [expanded, setExpanded] = useState(false);
-  const [html, setHtml] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Internal unless deliberately published — the failure (an unpublish-able
-  // note reaching a customer) is unrecoverable, so the default stays safe.
-  const [visibleToCustomer, setVisibleToCustomer] = useState(false);
-
-  const reset = () => {
-    setHtml("");
-    setError(null);
-    setExpanded(false);
-    setVisibleToCustomer(false);
-  };
-
-  const submit = async () => {
-    if (isRichTextEmpty(html)) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await onSave(html, visibleToCustomer);
-      reset();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  if (!expanded) {
-    return (
-      <Button
-        size="small"
-        variant="outlined"
-        startIcon={<NoteAddIcon />}
-        onClick={() => setExpanded(true)}
-        sx={{ mb: 1.5 }}
-      >
-        Add note
-      </Button>
-    );
-  }
-
-  return (
-    <Box
-      sx={(theme) => ({
-        border: 1,
-        borderColor: "divider",
-        borderRadius: 1,
-        p: 1.25,
-        mb: 2,
-        // Internal is a restriction, not a good outcome — never green. A
-        // muted neutral tint distinguishes it from the normal surface used
-        // for customer-visible notes; the label is what actually says which.
-        bgcolor: visibleToCustomer ? "background.paper" : theme.palette.action.hover,
-      })}
-    >
-      <Stack
-        direction="row"
-        sx={{
-          alignItems: "center",
-          justifyContent: "space-between",
-          mb: 1
-        }}>
-        <Typography variant="subtitle2">New note</Typography>
-        <Tooltip title="Discard note">
-          <IconButton size="small" aria-label="Discard note" onClick={reset}>
-            <Close fontSize="small" />
-          </IconButton>
-        </Tooltip>
-      </Stack>
-      <Stack spacing={1.25}>
-        {error && <Alert severity="error">{error}</Alert>}
-        <RichTextEditor value={html} onChange={setHtml} minHeight={150} />
-        <FormControlLabel
-          control={
-            <Checkbox
-              size="small"
-              checked={visibleToCustomer}
-              onChange={(e) => setVisibleToCustomer(e.target.checked)}
-            />
-          }
-          label={
-            <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-              {visibleToCustomer ? <NorthEastIcon fontSize="small" /> : <LockIcon fontSize="small" />}
-              <Typography variant="body2">
-                {visibleToCustomer ? "Visible to customer" : "Internal — not visible to customer"}
-              </Typography>
-            </Stack>
-          }
-        />
-        <Stack direction="row" spacing={1} sx={{
-          justifyContent: "flex-end"
-        }}>
-          <Button size="small" startIcon={<UndoIcon />} onClick={reset}>
-            Cancel
-          </Button>
-          <Button
-            size="small"
-            variant="contained"
-            startIcon={<NoteAddIcon />}
-            disabled={saving || isRichTextEmpty(html)}
-            onClick={submit}
-          >
-            {saving ? "Adding" : "Add note"}
-          </Button>
-        </Stack>
-      </Stack>
-    </Box>
+    </>
   );
 }
 
@@ -2546,4 +1810,8 @@ function EmailDialog({
   );
 }
 
-export default TicketDialog;
+// A related ticket is a fresh session. A response or draft from its parent
+// must never be applied to the newly selected ticket.
+export default function TicketDialog(props: TicketDialogProps) {
+  return <OpenTicket key={props.ticket.localId ?? props.ticket.ticketnumber} {...props} />;
+}

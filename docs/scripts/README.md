@@ -33,7 +33,9 @@ mocked `/api/*` responses (no backend or database needed):
   marketing shots (e.g. `anchordesk-mobile-board.jpg`) are copied into the
   committed folder by hand.
 
-Both import **`mock-api.mjs`**, which owns the fixture dataset, the
+With the same server and Playwright setup, run `node docs/scripts/check-ticket-workspace.mjs` to exercise the actual editor at 1280px and 344px. It tests title cancellation and retry, switching tools with a draft, time logging, file upload and deletion, leaving with unsaved work and posting an internal note. The mobile matrix also covers the expanded note, time, files, details, title and checklist controls.
+
+All three import **`mock-api.mjs`**, which owns the fixture dataset, the
 `handleApi()` route handler, and shared helpers:
 `installApiMock(page, { authenticated, portalAuthenticated })`
 (pass `authenticated: false` to get a 401 from `/auth/me` so the login screen

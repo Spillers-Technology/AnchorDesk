@@ -11,7 +11,7 @@ merge (see [Verifying](#verifying-the-matrix) below and the PR checklist).
 |---|---|---|---|
 | Phones | 360–430px | Galaxy S-class (360), iPhone 15 (393), Pixel 8 (412) | Everything usable; dialogs full-screen; no horizontal page scroll |
 | Folded foldables | 344px | Galaxy Z Fold cover screen | Same as phones — this is the narrowest supported viewport |
-| Unfolded foldables / small tablets | 600–900px | Z Fold open (~717), Surface Duo, iPad Mini | Windowed dialogs return; stacked ticket layout; falls out of `sm`–`md` handling with no dedicated code path |
+| Unfolded foldables / small tablets | 600–900px | Z Fold open (~717), Surface Duo, iPad Mini | Windowed dialogs return; ticket sections replace the desktop side panel; falls out of `sm`–`md` handling with no dedicated code path |
 | Desktop | 900px+ | — | Unchanged |
 
 ## Breakpoint strategy
